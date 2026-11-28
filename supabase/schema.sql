@@ -7376,7 +7376,7 @@ $$;
 create or replace function public.santa_emails(p_draw text)
 returns table (email text)
 language sql stable security definer set search_path = public as $$
-  select u.email from public.santa_draws d
+  select u.email::text from public.santa_draws d
     join public.santa_pairs s on s.draw_id = d.id
     join auth.users u on u.id = s.giver
    where d.id = p_draw and (not d.dry_run or s.giver = d.drawn_by) and u.email is not null;
@@ -7434,7 +7434,7 @@ begin
     insert into public.member_messages (user_id, kind, body, link) values (p_giver, 'santa', note, './#santa');
     perform public.site_notify(p_giver, 'santa', 'PFML', note);
   end if;
-  return query select case when tell then (select u.email from auth.users u where u.id = p_giver) end, d.label, d.dry_run;
+  return query select case when tell then (select u.email::text from auth.users u where u.id = p_giver) end, d.label, d.dry_run;
 end;
 $$;
 

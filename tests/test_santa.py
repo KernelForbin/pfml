@@ -100,6 +100,16 @@ class TheDatabase(unittest.TestCase):
                 note = body.split("note :=", 1)[1].split(";\n", 1)[0]
                 self.assertNotRegex(note, r"name|competitor|box")
 
+    def test_an_email_address_comes_back_as_text(self):
+        # Supabase's auth.users.email is varchar(255): returned where text was
+        # promised, santa_take_out failed on the live database (2026-11-28)
+        self.assertIn("select u.email::text from public.santa_draws d", function(self.sql, "santa_emails"))
+        self.assertIn("(select u.email::text from auth.users u where u.id = p_giver)", function(self.sql, "santa_take_out"))
+        fix = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa_email_type.sql")
+        for name in ("santa_emails", "santa_take_out"):
+            with self.subTest(name):
+                self.assertIn(function(fix, name), self.sql)
+
     def test_its_push_is_a_kind_the_notices_take(self):
         self.assertIn("check (kind in ('nudge_submit', 'nudge_vote', 'sitout', 'rotation', 'santa'));", MIG)
 

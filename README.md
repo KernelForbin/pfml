@@ -3068,6 +3068,11 @@ out before they exist):
 - **Not checked yet:** the real Edge Function (no Deno here: it runs for
   the first time when deployed, which is what the dry run is for), a real
   email arriving, a real push.
+- **Caught by the live rehearsal:** Supabase's `auth.users.email` is
+  `varchar(255)`, and `santa_take_out` returned it where `text` was
+  promised; the local harness had it as `text`, so passed. Fixed with a
+  cast (`2026-11-28_secret_santa_email_type.sql`), and the harness now
+  makes the column as Supabase does.
 
 ## Deleting a round
 
