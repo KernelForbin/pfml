@@ -379,7 +379,7 @@
   // 30 days" box (a test keeps the two equal). The features page records
   // the newest date it showed in this browser; the menu says New, with a
   // dot on the initials, until that catches up.
-  var FEATURES_UPDATED = "2026-11-28";
+  var FEATURES_UPDATED = "2026-11-26";
   var FEATURES_SEEN_KEY = "pfml.featuresSeen";
 
   function featuresUnseen() {

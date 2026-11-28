@@ -3044,7 +3044,10 @@ out before they exist):
 5. The dry run: the admin draws Round 13 among Round 11's players with Dry
    run on. Only the admin gets the email, the inbox note and the push, and
    sees "You're picking a song for …" on Home. Throw it away.
-6. The real draw, with Dry run off: everyone in it is told at once.
+6. The real draw, with Dry run off: everyone in it is told at once. Then
+   the features page's What's new line goes in, with `FEATURES_UPDATED`:
+   held back until then on the user's call (2026-11-28), so the dot on
+   everyone's initials doesn't give it away early.
 7. After Round 13's voting, Reveal.
 
 **Checked (2026-11-28):**
