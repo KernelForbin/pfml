@@ -3035,8 +3035,11 @@ out before they exist):
 2. `SANTA_KEY`: generated with OpenSSL straight onto the clipboard, pasted
    into Edge Functions → Secrets. Changing it later means no box opens:
    draw again.
-3. Deploy the `santa` function from the dashboard (Edge Functions → new
-   function `santa`, the code in `supabase/functions/santa/index.ts`).
+3. Deploy the `santa` function from the dashboard: Edge Functions, Deploy
+   a new function, Via Editor, named exactly `santa`, the code in
+   `supabase/functions/santa/index.ts`. Then in its settings turn **Verify
+   JWT off**, as for the others: it checks membership itself, and the
+   gateway's own check can reject sign-ins made with the newer signing keys.
 4. Push the site.
 5. The dry run: the admin draws Round 13 among Round 11's players with Dry
    run on. Only the admin gets the email, the inbox note and the push, and
