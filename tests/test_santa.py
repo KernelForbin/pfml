@@ -1,0 +1,224 @@
+"""Secret Santa (asked 2026-11-28; README, Secret Santa): each player is
+secretly given another, in one loop through everyone, to pick a song for.
+The user's calls: one loop; the giftee sealed with a key only the santa Edge
+Function holds, so nobody reads a pair in the database, the admin included;
+told by inbox, push and email, never with the name outside the site; a dry
+run that tells only the admin; revealed after voting.
+
+The SQL runs in the user's rehearsal
+(supabase/checks/2026-11-28_secret_santa_rehearsal.sql), and ran before that
+on a local Postgres, where 16 breaks of it were each caught. The Edge
+Function's core (the loop, sealing and unsealing) was run in a browser,
+the same code; tests/test_live_santa.py checks the live functions turn
+strangers away. These pin the rules in the text."""
+import re
+import unittest
+
+from support import ROOT
+from test_reminders import js_body
+from test_submissions import function, read, schema
+
+SITE = ROOT / "site"
+MIG = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa.sql")
+REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-28_secret_santa_rehearsal.sql")
+FN = read(ROOT / "supabase" / "functions" / "santa" / "index.ts")
+TABLES = ("santa_draws", "santa_pairs", "member_messages")
+# only the Edge Function, with the secret key, calls these
+FUNCTION_ONLY = (("santa_members", "text[]"), ("santa_save", "text, text, boolean, uuid, jsonb"), ("santa_emails", "text"),
+                 ("santa_box", "uuid"), ("santa_boxes", "text"), ("santa_take_out", "text, uuid, uuid, uuid, text"))
+PAGE_FUNCTIONS = (("santa_status", ""), ("santa_draws_list", ""), ("santa_reveal", "text"), ("santa_wipe", "text"), ("my_messages", ""))
+
+
+def fn_body(name):
+    return FN.split(f"async function {name}(", 1)[1].split("\n}\n", 1)[0]
+
+
+class TheDatabase(unittest.TestCase):
+    def setUp(self):
+        self.sql = schema()
+
+    def test_schema_has_the_migration(self):
+        self.assertIn(MIG[MIG.index("-- ---------------------------------------------------------------- tables\n\n-- One draw"):], self.sql)
+
+    def test_nobody_signed_in_reads_the_tables(self):
+        # the admin included: no grant, no policy, only the functions
+        for table in TABLES:
+            with self.subTest(table):
+                self.assertRegex(MIG, rf"alter table public\.{table}\s+enable row level security;")
+                self.assertRegex(MIG, rf"revoke all on table public\.{table}\s+from anon, authenticated;")
+                self.assertNotRegex(MIG, rf"grant [^;]* on table public\.{table}")
+                self.assertNotRegex(MIG, rf"create policy [^;]* on public\.{table}")
+
+    def test_no_pair_is_ever_in_the_clear(self):
+        pairs = MIG.split("create table if not exists public.santa_pairs (", 1)[1].split(");", 1)[0]
+        self.assertEqual([c for c in re.findall(r"^\s+(\w+)\s", pairs, re.M) if c != "primary"], ["draw_id", "giver", "box"])
+        self.assertNotIn("giftee", re.sub(r"--[^\n]*", "", MIG))   # in the SQL, not the comments
+
+    def test_who_can_call_what(self):
+        for name, args in FUNCTION_ONLY:
+            with self.subTest(name):
+                self.assertIn(f"revoke all on function public.{name}({args}) from public, anon, authenticated;", MIG)
+                self.assertIn(f"grant execute on function public.{name}({args}) to service_role;", MIG)
+                self.assertNotIn(f"grant execute on function public.{name}({args}) to authenticated", MIG)
+        for name, args in PAGE_FUNCTIONS:
+            with self.subTest(name):
+                self.assertIn(f"revoke all on function public.{name}({args}) from public, anon;", MIG)
+                self.assertIn(f"grant execute on function public.{name}({args}) to authenticated;", MIG)
+
+    def test_only_the_admin_draws_reveals_or_changes_a_draw(self):
+        for name in ("santa_save", "santa_take_out"):
+            with self.subTest(name):
+                self.assertIn("where user_id = p_by and role = 'admin') then", function(self.sql, name))
+        for name in ("santa_reveal", "santa_wipe"):
+            with self.subTest(name):
+                self.assertIn("if not public.is_admin() then raise exception", function(self.sql, name))
+        self.assertIn("where public.is_admin()", function(self.sql, "santa_draws_list"))
+        # a revealed draw doesn't change any more
+        self.assertIn("if d.revealed_at is not null then raise exception 'That draw has been revealed.'; end if;",
+                      function(self.sql, "santa_take_out"))
+
+    def test_a_dry_run_reaches_only_its_admin(self):
+        save = function(self.sql, "santa_save")
+        self.assertEqual(save.count("where s.draw_id = p_draw and (not p_dry or s.giver = p_by);"), 2)
+        self.assertIn("and (not d.dry_run or s.giver = d.drawn_by)", function(self.sql, "santa_emails"))
+        self.assertIn("and (not d.dry_run or d.drawn_by = p_user)", function(self.sql, "santa_box"))
+        self.assertIn("and (not d.dry_run or d.drawn_by = auth.uid())", function(self.sql, "santa_status"))
+        self.assertIn("tell := not d.dry_run or p_giver = d.drawn_by;", function(self.sql, "santa_take_out"))
+
+    def test_a_member_sees_only_their_own_until_the_reveal(self):
+        status = function(self.sql, "santa_status")
+        self.assertIn("exists (select 1 from public.santa_pairs s where s.draw_id = d.id and s.giver = auth.uid()))", status)
+        self.assertIn("or d.revealed_at > now() - interval '14 days')", status)
+        self.assertNotIn("box", status)
+        self.assertIn("where x.user_id = auth.uid() and public.is_member()", function(self.sql, "my_messages"))
+
+    def test_notes_never_name_anyone(self):
+        # the notes go to the inbox, by push and (from the function) by email
+        for name in ("santa_save", "santa_take_out"):
+            with self.subTest(name):
+                body = function(self.sql, name)
+                note = body.split("note :=", 1)[1].split(";\n", 1)[0]
+                self.assertNotRegex(note, r"name|competitor|box")
+
+    def test_its_push_is_a_kind_the_notices_take(self):
+        self.assertIn("check (kind in ('nudge_submit', 'nudge_vote', 'sitout', 'rotation', 'santa'));", MIG)
+
+    def test_the_rehearsal_counts_its_checks(self):
+        n = REHEARSAL.count("checks := checks + 1;")
+        self.assertEqual(n, 14)
+        self.assertIn(f'"Rehearsal passed: {n} checks held. Nothing was kept."', REHEARSAL)
+        # it never shows an address, even failing
+        self.assertNotRegex(REHEARSAL, r"raise exception '[^']*%[^;]*email")
+
+
+class TheFunction(unittest.TestCase):
+    def test_the_key_lives_only_in_its_secret(self):
+        self.assertIn('const key = await sealingKey(Deno.env.get("SANTA_KEY"));', FN)
+        self.assertIn('if (raw.length !== 32) throw new Error("SANTA_KEY must be 32 bytes, in base64");', FN)
+        # nothing that looks like a key written down
+        self.assertNotRegex(FN, r"[A-Za-z0-9+/]{43}=")
+
+    def test_each_box_is_sealed_to_its_draw_and_giver(self):
+        seal, unseal = fn_body("seal"), fn_body("unseal")
+        for body in (seal, unseal):
+            self.assertIn('const bound = new TextEncoder().encode(draw + "|" + giver);', body)
+            self.assertIn('name: "AES-GCM"', body)
+            self.assertIn("additionalData: bound", body)
+        self.assertIn("const iv = crypto.getRandomValues(new Uint8Array(12));", seal)
+
+    def test_the_draw_is_one_loop_from_real_randomness(self):
+        self.assertNotIn("Math.random", FN)
+        loop = FN.split("function drawLoop(ids) {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("const j = randomBelow(i + 1);", loop)
+        self.assertIn("giftee: order[(i + 1) % order.length]", loop)
+        below = FN.split("function randomBelow(n) {", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("crypto.getRandomValues(buf);", below)
+        self.assertIn("if (buf[0] < limit) return buf[0] % n;", below)
+
+    def test_the_core_is_marked_for_the_browser_check(self):
+        # README, Secret Santa: the core between these lines runs in a browser too
+        self.assertEqual(FN.count("// ---- core: plain JavaScript"), 1)
+        self.assertEqual(FN.count("// ---- end core ----"), 1)
+        core = FN.split("// ---- core: plain JavaScript", 1)[1].split("// ---- end core ----", 1)[0]
+        for name in ("b64", "unb64", "randomBelow", "drawLoop", "sealingKey", "seal", "unseal"):
+            self.assertIn(f"function {name}(", core)
+        self.assertNotRegex(core, r"\)\s*:\s*\w|: (string|number|boolean)\b")   # no TypeScript in it
+
+    def test_members_only_and_the_admin_for_changes(self):
+        serve = FN.split("Deno.serve(", 1)[1]
+        self.assertIn('return reply({ error: "members only" }, 401, origin);', serve)
+        self.assertLess(serve.index('"members only"'), serve.index("await req.json()"))
+        self.assertIn('if ((await asCaller("is_admin", authorization!)) !== true) return reply({ error: "the admin only" }, 403, origin);', serve)
+        self.assertLess(serve.index('"the admin only"'), serve.index("await draw(body, me, key)"))
+
+    def test_a_member_gets_only_their_own_until_the_reveal(self):
+        self.assertIn('await rpc("santa_box", { p_user: me });', fn_body("mine"))
+        reveal = fn_body("reveal")
+        self.assertIn('await asCaller("santa_status", authorization);', reveal)
+        self.assertLess(reveal.index("s.revealed_at"), reveal.index("await openAll(id, key)"))
+
+    def test_no_pair_in_a_log_an_email_or_a_push(self):
+        # every log line, each saying only what went wrong
+        self.assertEqual(sorted(re.findall(r"console\.\w+\(([^;]*)\);", FN)),
+                         sorted(["\"a box wouldn't open\"", "`email: ${res.status}`", "String(e instanceof Error ? e.message : e)"]))
+        email = FN.split("async function sendEmail(", 1)[1].split("\n}\n", 1)[0]
+        self.assertTrue(email.startswith("to: string, label: string, dry: boolean, changed: boolean)"))
+        self.assertNotRegex(email, r"giftee|competitor|names?\b")
+
+    def test_its_email_comes_from_the_shared_sender_not_the_reminders(self):
+        # REMINDERS_FROM would switch every member's reminder emails on
+        self.assertIn('Deno.env.get("EMAIL_FROM")', FN)
+        self.assertNotIn("REMINDERS_FROM", FN)
+
+
+class ThePages(unittest.TestCase):
+    def setUp(self):
+        self.app = read(SITE / "app.js")
+
+    def test_home_shows_your_own_and_the_reveal(self):
+        home = read(SITE / "index.html")
+        self.assertIn('<section class="shell announce" id="santa" hidden></section>\n  <section class="shell announce" id="announceBox" hidden></section>', home)
+        self.assertIn("renderSanta();", js_body(self.app, "function initHome() {"))
+        draw = js_body(self.app, "function renderSanta() {")
+        # the function is asked only when there's something to unseal
+        self.assertIn('open.length ? PFML.api.santa("mine") : { draws: [] }', draw)
+        self.assertLess(draw.index("PFML.api.santaStatus()"), draw.index('PFML.api.santa("mine")'))
+        self.assertIn('return \'<a href="profile?p=\' + encodeURIComponent(id) + \'">\' + esc(names[id] || "A member") + "</a>";', draw)
+        self.assertIn("esc(d.label)", draw)
+
+    def test_the_inbox_takes_notes_from_the_site(self):
+        account = read(SITE / "account.js")
+        self.assertIn('typeof api().myMessages === "function" ? api().myMessages().catch(function () { return []; }) : []', account)
+        note = js_body(account, "function messageHtml(item, fresh) {")
+        self.assertIn("esc(item.body)", note)
+        # a link only to a page of the site, never wherever a row says
+        self.assertIn('var link = /^\\.\\/(#[a-z-]+)?$/.test(item.link || "") ? item.link : "";', note)
+
+    def test_the_draw_box_is_the_admins_alone(self):
+        html = read(SITE / "commissioner.html")
+        self.assertIn('<section class="shell block" id="cmSanta" data-panel="people" hidden></section>', html)
+        admin = read(SITE / "santa-admin.js")
+        boot = js_body(admin, "function boot() {")
+        self.assertIn('if (!box || !PFML.member || PFML.member.role !== "admin" || typeof PFML.api.santaDraws !== "function") return;', boot)
+        # a dry run unless the admin says otherwise, and asked first either way
+        self.assertIn('<input type="checkbox" name="dry" checked>', admin)
+        draw = js_body(admin, "function onDraw(ev) {")
+        self.assertLess(draw.index("ask(b, dry"), draw.index('api().santa("draw"'))
+        self.assertIn('api().santa("draw", { draw: id, label: label, players: players, dry: dry })', draw)
+
+    def test_the_pages_call_the_function_by_its_name(self):
+        auth = read(SITE / "auth.js")
+        self.assertIn('client.functions.invoke("santa", { body: body })', auth)
+        self.assertTrue((ROOT / "supabase" / "functions" / "santa" / "index.ts").exists())
+
+    def test_the_site_says_so(self):
+        self.assertIn("Secret Santa", read(SITE / "features.html"))
+        privacy = read(SITE / "privacy.html")
+        self.assertIn("<p>For a Secret Santa round,", privacy)
+        para = privacy.split("<p>For a Secret Santa round,", 1)[1].split("</p>", 1)[0]
+        for needle in ("scrambled", "an email to the address you sign in with", "none of them says the name"):
+            self.assertIn(needle, para)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,5 +1,25 @@
 # Changelog
 
+## 2026-11-28: Secret Santa
+
+- **Asked:** Round 13 is a Secret Santa round: each player is secretly
+  given another to pick a song for. Tell everyone in the app (inbox and
+  push) and by email; the commissioners and the admin must not be able to
+  see who has whom; a dry run first; reveal after voting.
+- **Changed:** a `santa` Edge Function draws one loop through everyone and
+  seals each giftee with a key only it holds (`SANTA_KEY`), so the
+  database keeps nothing but scrambled boxes. Home shows a player their
+  own, and after the reveal everyone's; the inbox takes notes from the
+  site; the admin draws, reveals, takes someone out or throws a draw away
+  from the Commissioner page's People tab, seeing only how many. Email
+  goes through Resend from `mail.pfml.fun`, with the general secrets
+  `RESEND_API_KEY` and `EMAIL_FROM`; no email or push carries the name.
+- **Verified:** the migration and its rehearsal (14 checks) on the local
+  Postgres, with 16 SQL breaks each caught; the function's core run in a
+  browser (2,000 draws, each one loop); the new tests break-checked; the
+  pages on a stubbed copy at 375px and desktop, light and dark, with real
+  clicks. The function itself first runs when deployed, in the dry run.
+
 ## 2026-11-26 (follow-up 2): What's new moves to the initials menu
 
 - **Asked:** move What's new off Home to the initials menu only, at the

@@ -511,6 +511,50 @@
     });
   }
 
+  // Secret Santa (README, Secret Santa): who the reader is picking a song
+  // for, which only the santa Edge Function can unseal, and once the admin
+  // reveals a draw after voting, who had whom, for 14 days. Nothing for a
+  // member with nothing to see, or before the database has it.
+  function renderSanta() {
+    var box = $("santa");
+    if (!box || typeof PFML.api.santaStatus !== "function") return;
+    PFML.api.santaStatus().then(function (status) {
+      if (!status.length) return;
+      var open = status.filter(function (s) { return !s.revealed_at && s.mine; });
+      var revealed = status.filter(function (s) { return s.revealed_at; });
+      return Promise.all([
+        open.length ? PFML.api.santa("mine") : { draws: [] },
+        Promise.all(revealed.map(function (s) { return PFML.api.santa("reveal", { draw: s.draw_id }); })),
+        PFML.api.people()
+      ]).then(function (res) {
+        var names = {};
+        Object.keys(res[2] || {}).forEach(function (u) { names[res[2][u].competitorId] = res[2][u].name; });
+        function who(id) {
+          return '<a href="profile?p=' + encodeURIComponent(id) + '">' + esc(names[id] || "A member") + "</a>";
+        }
+        var html = (res[0].draws || []).filter(function (d) { return !d.revealed_at; }).map(function (d) {
+          return '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa &middot; ' + esc(d.label) +
+              (d.dry_run ? " &middot; dry run" : "") + "</p>" +
+            '<p class="announce-body">' + (d.giftee
+              ? "You&rsquo;re picking a song for <b>" + who(d.giftee) + "</b>. Find one you think they&rsquo;d love, and submit it to " + esc(d.label) + "."
+              : "Your assignment couldn&rsquo;t be opened. Tell the admin.") + "</p>" +
+            '<p class="announce-who">' + (d.dry_run ? "A dry run: only you can see this, and it&rsquo;ll be thrown away."
+              : "Only you can see this. Who had whom is revealed after voting.") + "</p></article>";
+        }).join("") + (res[1] || []).map(function (r, i) {
+          return '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa, revealed &middot; ' + esc(revealed[i].label) + "</p>" +
+            '<ol class="santa-loop">' + r.pairs.map(function (p) {
+              return "<li>" + who(p.giver) + ' <span aria-hidden="true">&rarr;</span><span class="cm-sr"> picked for </span> ' + who(p.giftee) + "</li>";
+            }).join("") + "</ol></article>";
+        }).join("");
+        if (!html) return;
+        box.innerHTML = html;
+        box.hidden = false;
+        // the inbox note links here; the card comes after the page's own jump
+        if (location.hash === "#santa") box.scrollIntoView({ block: "start", behavior: "instant" });
+      });
+    }).catch(function (err) { console.error(err); });
+  }
+
   // A round open for submissions on the site gets a banner on the home
   // page. Without the tables (a database the migration hasn't reached) it
   // just doesn't show.
@@ -790,6 +834,7 @@
   function initHome() {
     renderSubmitBanner();
     initLive();
+    renderSanta();
     renderAnnouncements();
     renderPromptTurns();
     if ($("promptTurnBox")) $("promptTurnBox").addEventListener("submit", onPromptTurn);

@@ -379,7 +379,7 @@
   // 30 days" box (a test keeps the two equal). The features page records
   // the newest date it showed in this browser; the menu says New, with a
   // dot on the initials, until that catches up.
-  var FEATURES_UPDATED = "2026-11-26";
+  var FEATURES_UPDATED = "2026-11-28";
   var FEATURES_SEEN_KEY = "pfml.featuresSeen";
 
   function featuresUnseen() {
@@ -654,7 +654,7 @@
         '<button type="button" class="acct-item" id="acctSignOut">Sign out</button>' +
       "</div>" +
       '<div class="acct-pop acct-inbox" id="acctInbox" hidden role="region" aria-label="Inbox">' +
-        '<div class="acct-inbox-head"><b>Inbox</b><span>Reactions and replies to your comments</span></div>' +
+        '<div class="acct-inbox-head"><b>Inbox</b><span>Reactions and replies to your comments, and notes from PFML</span></div>' +
         '<div class="acct-inbox-list" id="acctInboxList"><p class="acct-empty">Loading…</p></div>' +
       "</div>" +
       '<div class="acct-pop acct-bell" id="acctBell" hidden role="region" aria-label="Notifications"></div>';
@@ -736,12 +736,17 @@
       api().inbox(state.member.competitorId, INBOX_SIZE),
       // undefined when the database can't say (the migration adding
       // inbox_seen_at not run yet): the list still works, just no count
-      api().inboxSeenAt().catch(function () { return undefined; })
+      api().inboxSeenAt().catch(function () { return undefined; }),
+      // notes from the site itself (Secret Santa); none before the
+      // database has them
+      typeof api().myMessages === "function" ? api().myMessages().catch(function () { return []; }) : []
     ]).then(function (res) {
       var items = res[0].reactions.map(function (r) {
         return { kind: "reaction", commentId: r.comment_id, userId: r.user_id, at: r.created_at, reaction: r.reaction };
       }).concat(res[0].replies.map(function (r) {
         return { kind: "reply", commentId: r.comment_id, userId: r.user_id, at: r.created_at, body: r.body };
+      })).concat(res[2].map(function (m) {
+        return { kind: "message", at: m.created_at, body: m.body, link: m.link };
       }));
       items.sort(function (a, b) { return a.at < b.at ? 1 : a.at > b.at ? -1 : 0; });
       state.items = items.slice(0, INBOX_SIZE);
@@ -797,6 +802,7 @@
   }
 
   function itemHtml(item, ctx, fresh) {
+    if (item.kind === "message") return messageHtml(item, fresh);
     var person = ctx.people[item.userId] || { name: "A member" };
     var parts = item.commentId.split("|");
     var round = ctx.lookup.rounds && ctx.lookup.rounds[parts[0]];
@@ -813,6 +819,16 @@
     var href = "round?s=" + encodeURIComponent(round.season) + "&r=" + encodeURIComponent(parts[0]) +
       "&c=" + encodeURIComponent(item.commentId) + (item.kind === "reply" ? "&thread=1" : "");
     return '<a class="' + cls + '" href="' + href + '">' + inner + "</a>";
+  }
+
+  // A note from the site itself: its words, and where it leads (a link on
+  // the site, nowhere else).
+  function messageHtml(item, fresh) {
+    var inner = avatar("pfml", "PFML") + '<span class="acct-note-text">' + esc(item.body) +
+      '<span class="acct-note-meta">' + esc(when(item.at)) + "</span></span>";
+    var cls = "acct-note" + (fresh ? " is-new" : "");
+    var link = /^\.\/(#[a-z-]+)?$/.test(item.link || "") ? item.link : "";
+    return link ? '<a class="' + cls + '" href="' + link + '">' + inner + "</a>" : '<div class="' + cls + '">' + inner + "</div>";
   }
 
   function renderList(err) {

@@ -2942,6 +2942,133 @@ card on its own line; open or closed survives a reload; the quiet
 pill's text is at least 6.76 against its background in dark. Not
 checked: how either pill looks on a real phone.
 
+## Secret Santa
+
+Asked 2026-11-28, for Season 3's Round 13: each player is secretly given
+another, to pick a song they think that person would like. The round itself
+is on Music League; the site draws, tells each player who they have, and
+reveals who had whom after voting. The user's calls that day:
+
+- **One loop** through everyone: nobody draws themselves, and no two just
+  swap.
+- **Sealed:** the commissioners and the admin never see a pair, so it's
+  drawn and sealed outside the database, by an Edge Function, with a key
+  only it holds.
+- **Told** in the inbox, by push and by email, but **the name only on the
+  site**, after sign-in.
+- **A dry run first** that tells only the admin, then thrown away, then the
+  real draw.
+- **Revealed after voting**, by the admin.
+- The first real draw is among **Round 11's 19 players** (all linked
+  members, checked 2026-11-28).
+
+**What's sealed, and from whom.** `santa_pairs` holds, for each giver, a
+box: base64 of AES-GCM's iv and ciphertext of the giftee's player id,
+bound to the draw and the giver (as additional data), so a box copied to
+another row or draw won't open. The key, `SANTA_KEY` (32 random bytes,
+base64), is an Edge Function secret: it was put on the user's clipboard
+for pasting into Supabase, never printed or written down. So:
+
+- members, commissioners and the admin, signed in: no grant or policy on
+  the tables, and no function that hands a box to a signed-in caller. The
+  admin's list (`santa_draws_list`) says how many, never who.
+- the project's owner in the SQL Editor sees only boxes. Opening one would
+  take deliberately writing code with the key, which nobody has a copy of.
+  That's as far as it goes: whoever owns the project could deploy such
+  code. Honour system past that point, said plainly to the user.
+- Claude: no script reads `santa_pairs`, and nothing ever prints a pair
+  (the dry run on the local Postgres used made-up accounts).
+- email and push never carry the name. Resend keeps a copy of every email,
+  which its account holder can read, and a push's words pass through the
+  phone's push service.
+
+**The pieces:**
+
+- `supabase/migrations/2026-11-28_secret_santa.sql` (the same block in
+  `schema.sql`): `santa_draws`, `santa_pairs`, `member_messages` (notes in
+  a member's inbox from the site itself), and the functions. The ones the
+  Edge Function calls with the secret key (`santa_members`, `santa_save`,
+  `santa_emails`, `santa_box`, `santa_boxes`, `santa_take_out`) are
+  granted to `service_role` only; the pages call `santa_status`,
+  `santa_draws_list`, `santa_reveal`, `santa_wipe` and `my_messages`.
+  Its push is a `site_push_notices` kind, `santa`, so `send-reminders`
+  needed no change. Rehearsal:
+  `supabase/checks/2026-11-28_secret_santa_rehearsal.sql` (14 checks).
+- `supabase/functions/santa/index.ts`: `draw` (admin), `mine`, `reveal`,
+  `takeout` (admin). Members only (it asks `is_member()` with the
+  caller's own sign-in), the admin's actions checked with `is_admin()`.
+  Its core (the loop, sealing and unsealing) is plain JavaScript between
+  two marked lines, so the same code runs in a browser: there's no Deno
+  here.
+- Home (`app.js` `renderSanta`, the `#santa` section): "You're picking a
+  song for …", linking to their profile; a dry run says so; after the
+  reveal, the whole loop for 14 days. It asks the Edge Function only when
+  `santa_status` says there's something to unseal.
+- The inbox (`account.js`) takes `my_messages()` beside reactions and
+  replies; a note links only to a page of the site.
+- The Commissioner page, People tab, the admin only (`santa-admin.js`):
+  Draw (which round it's for; who's in: everyone who played a round, from
+  the season's data; Dry run, on by default), and for each draw Reveal,
+  Take someone out, Throw away. Each asks in the page first.
+
+**Taking someone out:** whoever had them takes their giftee, sealed afresh,
+and is told it changed (inbox, push, email; for a dry run only if that's
+the admin). Nobody else's changes, and the loop stays whole. Not below 3
+players, and not once revealed.
+
+**Email** goes through Resend from `mail.pfml.fun` (set up 2026-11-28: DKIM
+TXT `resend._domainkey.mail`, CNAMEs `send.mail` and `rsend.mail`, and
+`_dmarc` on the root; Resend now uses those CNAMEs where its own Namecheap
+guide still shows an MX). The Edge Function secrets are `RESEND_API_KEY`
+and `EMAIL_FROM` (`PFML <hello@mail.pfml.fun>`), general for any later
+email. **Never add `REMINDERS_FROM`:** every member's reminder emails are on
+by default (`reminder_settings.email_on`), and `send-reminders` starts
+emailing everyone once it finds both that and `RESEND_API_KEY`. Turning
+reminder emails on later means pointing it at `EMAIL_FROM` on purpose,
+with its own switch and the privacy page.
+
+**Setup, in this order** (the daily security check calls every function
+in `schema.sql` and every Edge Function as a stranger, so code mustn't go
+out before they exist):
+
+1. Run the migration, then the rehearsal ("14 checks held").
+2. `SANTA_KEY`: generated with OpenSSL straight onto the clipboard, pasted
+   into Edge Functions → Secrets. Changing it later means no box opens:
+   draw again.
+3. Deploy the `santa` function from the dashboard (Edge Functions → new
+   function `santa`, the code in `supabase/functions/santa/index.ts`).
+4. Push the site.
+5. The dry run: the admin draws Round 13 among Round 11's players with Dry
+   run on. Only the admin gets the email, the inbox note and the push, and
+   sees "You're picking a song for …" on Home. Throw it away.
+6. The real draw, with Dry run off: everyone in it is told at once.
+7. After Round 13's voting, Reveal.
+
+**Checked (2026-11-28):**
+
+- **The SQL** on the local Postgres: schema and migration load, the
+  rehearsal passes, and 16 breaks (a member drawing, a dry run telling or
+  emailing others, someone else's dry run boxes, a draw showing to those
+  not in it, everyone's messages, a member listing or revealing, a
+  revealed draw changing, take-outs telling nobody or the wrong person, a
+  wipe leaving notes, the pairs readable, a member opening the boxes, a
+  stranger asking) were each caught.
+- **The core** in a browser, the same code: 2,000 draws of 19 were each
+  one loop with no self and no swap; one player's giftee spread evenly
+  over the other 18 (94 to 132 of 2,000); `randomBelow(7)` even; a box
+  opens only with its key, draw and giver; the same giftee seals
+  differently each time; a short or missing key is refused.
+- **Tests:** `tests/test_santa.py`, break-checked;
+  `tests/test_live_santa.py` (read-only) for the live functions.
+- **The pages** on a stubbed copy at 375px and 1280px, light and dark,
+  with real clicks: Home's card (yours, a dry run, one that won't open, the
+  reveal, nothing), the inbox note and its link, and the admin's Draw,
+  Take out, Reveal and Throw away; a commissioner gets no box. Contrast at
+  least 5.29 in dark.
+- **Not checked yet:** the real Edge Function (no Deno here: it runs for
+  the first time when deployed, which is what the dry run is for), a real
+  email arriving, a real push.
+
 ## Deleting a round
 
 Asked for 2026-10-25, after four test rounds from 2026-10-18/19 ("Round 7:

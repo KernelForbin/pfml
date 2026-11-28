@@ -214,7 +214,7 @@ class ThePages(unittest.TestCase):
         submit = js_body(self.now, "function onSubmit(ev) {")
         self.assertLess(submit.index("ask(btn,"), submit.index("api().pauseSeason("))
         # no browser box left on the Commissioner page's own code
-        for name in ("commissioner.js", "seasons.js", "now.js"):
+        for name in ("commissioner.js", "seasons.js", "now.js", "santa-admin.js"):
             src = read(SITE / name)
             self.assertNotRegex(src, r"if \(!?window\.confirm\(", name)
 

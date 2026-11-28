@@ -573,6 +573,33 @@
     roundVotes: function (roundId) {
       return client.rpc("site_round_votes", { p_round: roundId }).then(must);
     },
+    // ---- Secret Santa (README, Secret Santa) ----
+    // Draws this member has something in: their own assignment, or a draw
+    // revealed lately. Never who; the santa Edge Function unseals that.
+    santaStatus: function () {
+      return client.rpc("santa_status").then(must).then(function (rows) { return rows || []; });
+    },
+    // The santa Edge Function: "mine", "reveal", and for the admin "draw"
+    // and "takeout". A refusal comes back as an Error with its words.
+    santa: function (action, fields) {
+      var body = Object.assign({ action: action }, fields || {});
+      return client.functions.invoke("santa", { body: body }).then(function (res) {
+        if (!res.error) return res.data;
+        var ctx = res.error.context;
+        return (ctx && typeof ctx.json === "function" ? ctx.json().catch(function () { return null; }) : Promise.resolve(null))
+          .then(function (data) { throw new Error((data && data.error) || res.error.message || "Secret Santa didn’t answer."); });
+      });
+    },
+    // The admin's draws: how many in each, never who.
+    santaDraws: function () {
+      return client.rpc("santa_draws_list").then(must).then(function (rows) { return rows || []; });
+    },
+    santaReveal: function (drawId) { return client.rpc("santa_reveal", { p_draw: drawId }).then(must); },
+    santaWipe: function (drawId) { return client.rpc("santa_wipe", { p_draw: drawId }).then(must); },
+    // Notes from the site itself in this member's inbox, newest first.
+    myMessages: function () {
+      return client.rpc("my_messages").then(must).then(function (rows) { return rows || []; });
+    },
     // Track search on the Submit page, through the search-tracks Edge
     // Function (supabase/functions/), which holds the services' keys.
     // Resolves to {results: [...]} or {error: "quota" | ...}.

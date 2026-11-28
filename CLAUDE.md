@@ -396,6 +396,23 @@ Home shows the room while a track plays (README, Live now on Home) through
 `room_peek()`, which is read only: a Home visit must never count as being
 in the room or move it along, so `room_here()` stays the room page's alone.
 
+## Secret Santa
+
+Built 2026-11-28 for Round 13 (README, Secret Santa). The rule that matters:
+**nobody sees who has whom**, the commissioners and the admin included.
+The `santa` Edge Function draws and seals each giftee with `SANTA_KEY`, an
+Edge Function secret only it holds; the database keeps sealed boxes. So:
+never read `santa_pairs` or `santa_boxes` from a script, never print a pair,
+never add a function that hands a box or a giftee to a signed-in caller
+other than the giver's own, and never put a name in an email or a push
+(Resend and the push services keep what they carry). `SANTA_KEY` goes from
+OpenSSL straight to the clipboard, never printed or saved. Email uses the
+general secrets `RESEND_API_KEY` and `EMAIL_FROM`; **never add
+`REMINDERS_FROM`**, which switches reminder emails on for every member.
+The function's core is plain JavaScript between marked lines so the same
+code runs in a browser; check it there after any change (no Deno here).
+Code that changes the function ships only after it's deployed.
+
 ## The daily security check
 
 `.github/workflows/security-check.yml` runs `scripts/security_check.py`
@@ -474,6 +491,9 @@ verified" has to be both.
   `supabase/checks/2026-11-25_commissioner_tools_rehearsal.sql`),
   and `-p test_live_room.py` whenever the live room's functions change
   (read-only; the full flow is `supabase/checks/2026-11-25_live_room_rehearsal.sql`),
+  and `-p test_live_santa.py` whenever the Secret Santa functions or the
+  `santa` Edge Function change (read-only; the full flow is
+  `supabase/checks/2026-11-28_secret_santa_rehearsal.sql`),
   and `-p test_live_voting.py` whenever the voting functions change
   (read-only; the full round is `supabase/checks/2026-10-25_site_voting_rehearsal.sql`,
   which only the user can run, in the SQL Editor).
