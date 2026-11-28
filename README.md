@@ -2956,6 +2956,10 @@ reveals who had whom after voting. The user's calls that day:
   only it holds.
 - **Told** in the inbox, by push and by email, but **the name only on the
   site**, after sign-in.
+- **A gift note** (added the same day): the inbox note, the push, the
+  email and the Home card all ask each player, when they submit, to leave
+  a comment hidden until after voting, saying who they had and why they
+  chose the track for them.
 - **A dry run first** that tells only the admin, then thrown away, then the
   real draw.
 - **Revealed after voting**, by the admin.
@@ -2994,6 +2998,9 @@ for pasting into Supabase, never printed or written down. So:
   Its push is a `site_push_notices` kind, `santa`, so `send-reminders`
   needed no change. Rehearsal:
   `supabase/checks/2026-11-28_secret_santa_rehearsal.sql` (14 checks).
+  Follow-ups for the live database, each run after the first:
+  `2026-11-28_secret_santa_email_type.sql` and
+  `2026-11-28_secret_santa_gift_note.sql`.
 - `supabase/functions/santa/index.ts`: `draw` (admin), `mine`, `reveal`,
   `takeout` (admin). Members only (it asks `is_member()` with the
   caller's own sign-in), the admin's actions checked with `is_admin()`.

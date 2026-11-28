@@ -182,7 +182,9 @@ async function sendEmail(to: string, label: string, dry: boolean, changed: boole
       from,
       to: [to],
       subject: changed ? `Your Secret Santa for ${label} has changed` : `Your Secret Santa for ${label}`,
-      text: `${what} Sign in to PFML to see who you're picking a song for, and keep it to yourself.\n\n${SITE}${dryNote}`,
+      text: `${what} Sign in to PFML to see who you're picking a song for, and keep it to yourself.\n\n` +
+        `When you submit your track, leave a comment that's hidden until after voting: who you had, and why you chose ` +
+        `the track for them. Your gift note, opened at the reveal.\n\n${SITE}${dryNote}`,
     }),
   });
   if (!res.ok) console.error(`email: ${res.status}`);

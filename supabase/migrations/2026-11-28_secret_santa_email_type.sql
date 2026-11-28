@@ -41,7 +41,8 @@ begin
   if not found then raise exception 'Nobody was giving to them.'; end if;
   tell := not d.dry_run or p_giver = d.drawn_by;
   if tell then
-    note := 'Your Secret Santa for ' || d.label || ' has changed. See who you''re picking a song for now on PFML.';
+    note := 'Your Secret Santa for ' || d.label || ' has changed. See who you''re picking a song for now on PFML.'
+            || ' When you submit, leave a comment that''s hidden until after voting: who you had, and why you chose the track for them. Your gift note.';
     insert into public.member_messages (user_id, kind, body, link) values (p_giver, 'santa', note, './#santa');
     perform public.site_notify(p_giver, 'santa', 'PFML', note);
   end if;

@@ -100,6 +100,21 @@ class TheDatabase(unittest.TestCase):
                 note = body.split("note :=", 1)[1].split(";\n", 1)[0]
                 self.assertNotRegex(note, r"name|competitor|box")
 
+    def test_every_note_asks_for_the_gift_note(self):
+        # the user's call (2026-11-28): a comment hidden until after voting,
+        # saying who they had and why they chose the track
+        ask = "leave a comment that''s hidden until after voting: who you had, and why you chose the track for them. Your gift note."
+        for name in ("santa_save", "santa_take_out"):
+            with self.subTest(name):
+                self.assertIn(ask, function(self.sql, name).split("note :=", 1)[1].split(";\n", 1)[0])
+        fix = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa_gift_note.sql")
+        for name in ("santa_save", "santa_take_out"):
+            with self.subTest("follow-up " + name):
+                self.assertIn(function(fix, name), self.sql)
+        self.assertIn("leave a comment that's hidden until after voting: who you had, and why you chose", FN)
+        self.assertIn("leave a comment that&rsquo;s hidden until after voting, ",
+                      js_body(read(SITE / "app.js"), "function renderSanta() {"))
+
     def test_an_email_address_comes_back_as_text(self):
         # Supabase's auth.users.email is varchar(255): returned where text was
         # promised, santa_take_out failed on the live database (2026-11-28)
