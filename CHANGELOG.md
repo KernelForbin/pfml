@@ -19,6 +19,14 @@
   browser (2,000 draws, each one loop); the new tests break-checked; the
   pages on a stubbed copy at 375px and desktop, light and dark, with real
   clicks. The function itself first runs when deployed, in the dry run.
+- **Follow-up, the gift note:** asked after the dry run, every notice (the
+  inbox note, the push, the email) and the Home card now ask each player to
+  leave a comment hidden until after voting, saying who they had and why
+  they chose the track. `2026-11-28_secret_santa_gift_note.sql` re-creates
+  `santa_save` and `santa_take_out` with the new text. Verified on the
+  local Postgres (the live migrations, then this one, then the rehearsal:
+  14 checks held), a new test break-checked 4 ways, the Home card at 375px;
+  the migration run and the function redeployed by the user before the push.
 
 ## 2026-11-26 (follow-up 2): What's new moves to the initials menu
 
