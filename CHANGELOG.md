@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-11-28 (follow-up): Each round's own rules
+
+- **Asked:** every round should have the season's settings as its own,
+  editable like the season's: songs, points, most on one song, downvotes,
+  services and the rest. A new round starts with the season's, and each
+  can change them.
+- **Changed:** the setup's Rounds step, Add a round at the end and Edit
+  this round each have a folded "Rules this round", starting as the
+  season's, with days to submit and to vote. A setting that differs from
+  the season's is the round's own: a season change now reaches only the
+  rounds still matching what the season was, so a round set to 3
+  downvotes keeps them. Needs `2026-11-28_round_rules.sql` run first.
+- **Verified:** the rehearsal (12 checks) on the local Postgres, fresh
+  and with the migration on top, and the older season rehearsals still
+  holding; the suite, with a new test file; the Commissioner page against
+  a stand-in at 1280 and 375, light and dark, with real clicks.
+
 ## 2026-11-28: Secret Santa
 
 - **Asked:** Round 13 is a Secret Santa round: each player is secretly

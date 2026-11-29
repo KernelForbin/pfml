@@ -253,7 +253,10 @@ class ThePages(unittest.TestCase):
 
     def test_a_rounds_own_days_only_before_it_opens(self):
         seasons = read(SITE / "seasons.js")
-        self.assertIn('(upcoming ? daysFields(r) : "") +', js_body(seasons, "function roundRow(r, i, rounds) {"))
+        # with the round's own rules since 2026-11-28 (README, Each round's own rules)
+        self.assertIn('(upcoming ? daysFields(r, s, id) : "")', js_body(seasons, "function roundRulesFields(r, s, id, upcoming) {"))
+        self.assertIn('(open ? roundRulesFields(r, s, "cmR-" + r.id, upcoming) + hideFields(r) : "") +',
+                      js_body(seasons, "function roundRow(r, i, rounds) {"))
         self.assertIn("return api().setSiteRoundDays(id, sd, vd);", js_body(seasons, "function onSubmit(ev) {"))
 
 

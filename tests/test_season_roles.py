@@ -176,7 +176,7 @@ class ThePages(unittest.TestCase):
         self.assertIn("roleSelect(\"rrole-\" + p.id, own[p.id] || p.role,", js_body(SEASONS, "function rolesField(season, own) {"))
         # only the changes are kept, and sent with every player's role
         self.assertIn("if (Object.keys(changed).length) out.roles = fullRoles(roster, changed);",
-                      js_body(SEASONS, "function roundForCreate(r, roster) {"))
+                      js_body(SEASONS, "function roundForCreate(r, roster, d) {"))
 
     def test_prompters_are_members_who_have_joined(self):
         self.assertIn("people.players.filter(function (p) { return p.joined; })", js_body(SEASONS, "function promptersField(chosen) {"))

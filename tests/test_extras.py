@@ -89,12 +89,16 @@ class TheDatabase(unittest.TestCase):
         self.assertIn('["announcements", "Announcements from the commissioners"]', read(SITE / "account.js"))
 
     def test_seasons_pass_them_on(self):
-        self.assertIn("services = s.services, repeat_rule = s.repeat_rule\n   where season_key = p_key and closed_at is null and now() < closes_at;",
-                      function(self.sql, "update_site_season"))
+        # to the rounds still on the season's (2026-11-28; README, Each round's own rules)
+        fn = function(self.sql, "update_site_season")
+        self.assertIn("services = case when r.services @> o.services and r.services <@ o.services then s.services else r.services end,", fn)
+        self.assertIn("repeat_rule = case when r.repeat_rule = o.repeat_rule then s.repeat_rule else r.repeat_rule end", fn)
         for name in ("create_site_season", "add_site_season_round"):
             with self.subTest(name):
-                # what a round hides from Spectators follows them in create_site_season (2026-10-29)
-                self.assertRegex(function(self.sql, name), r"s\.songs_per_round, s\.downvotes, s\.max_down_per_track, s\.services, s\.repeat_rule[,)]")
+                # the season's, unless the round has its own
+                self.assertRegex(function(self.sql, name),
+                                 r"coalesce\(\(select array_agg\(x\) from jsonb_array_elements_text\((own|p_rules)->'services'\) x\), s\.services\)")
+                self.assertRegex(function(self.sql, name), r"coalesce\((own|p_rules)->>'repeat_rule', s\.repeat_rule\)")
 
     def test_grants(self):
         for sig in ("my_submission(uuid)", "submit_described(uuid, text, text, text, text[], text)", "set_submission_note(uuid, text, text)",
@@ -209,7 +213,9 @@ class ThePages(unittest.TestCase):
         self.assertIn("var rules = window.PFMLSeasons.readRules($(\"subAdminForm\"));", save)
         self.assertLess(save.index("if (rules.error) return adminMsg(rules.error);"), save.index("api().updateSiteRound(r.id, fields)"))
         # with what it hides from Spectators since 2026-10-29
-        self.assertIn("(upcoming || phase === \"submitting\" ? ruleFields(r, \"cmR-\" + r.id) + hideFields(r) : \"\")", js_body(self.seasons, "function roundRow(r, i, rounds) {"))
+        self.assertIn("(open ? roundRulesFields(r, s, \"cmR-\" + r.id, upcoming) + hideFields(r) : \"\")", js_body(self.seasons, "function roundRow(r, i, rounds) {"))
+        self.assertIn("votesFields(r, id, { round: true, songs: upcoming })", js_body(self.seasons, "function roundRulesFields(r, s, id, upcoming) {"))
+        self.assertIn("ruleFields(s, id);", js_body(self.seasons, "function votesFields(s, id, opts) {"))
 
     def test_announcements_on_the_pages(self):
         cm = read(SITE / "commissioner.js")

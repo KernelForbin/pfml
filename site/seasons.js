@@ -114,22 +114,116 @@
         RULES.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === (s.repeat_rule || "warn") ? " selected" : "") + ">" + x[1] + "</option>"; }).join("") +
       "</select>";
   }
-  // { services, repeat_rule }, or { error } when no service is ticked
+  // { services, repeat_rule }, or { error } when no service is ticked; from
+  // a form, or any part of one
   function readRules(form) {
     var services = Array.prototype.filter.call(form.querySelectorAll('input[name="services"]'), function (b) { return b.checked; })
       .map(function (b) { return b.value; });
     if (!services.length) return { error: "Tick at least one service." };
-    return { services: services, repeat_rule: form.elements.repeat_rule.value };
+    return { services: services, repeat_rule: form.querySelector('[name="repeat_rule"]').value };
   }
 
-  // The Songs + Votes settings a form holds now.
+  // The Songs + Votes settings a form holds now (a round that has opened
+  // has no songs field: its number is fixed).
   function readVotes(f) {
     var budget = +f.point_budget.value, down = +f.downvotes.value;
-    return { songs_per_round: +f.songs_per_round.value, point_budget: budget,
+    return { songs_per_round: f.songs_per_round ? +f.songs_per_round.value : undefined, point_budget: budget,
              max_per_track: f.max_per_track.value === "none" ? budget : Math.min(+f.max_per_track.value, budget),
              downvotes: down,
              max_down_per_track: !down ? 0 : f.max_down_per_track.value === "none" ? down : Math.min(+f.max_down_per_track.value, down),
              nonvoters_keep_points: f.nonvoters_keep_points.value === "true" };
+  }
+
+  // Each round's own rules (README, Each round's own rules): a round starts
+  // from its season's, and whatever it's set to differently is its own,
+  // kept when the season's change (update_site_season reaches only the
+  // rounds still on the season's setting).
+  var RULE_KEYS = ["songs_per_round", "point_budget", "max_per_track", "nonvoters_keep_points", "downvotes",
+                   "max_down_per_track", "services", "repeat_rule"];
+  function sameRule(a, b) {
+    return Array.isArray(a) || Array.isArray(b) ? (a || []).slice().sort().join() === (b || []).slice().sort().join() : a === b;
+  }
+  // the rules of a round that aren't its season's
+  function ownRules(r, s) {
+    var out = {};
+    RULE_KEYS.forEach(function (k) { if (r[k] !== undefined && !sameRule(r[k], s[k])) out[k] = r[k]; });
+    return out;
+  }
+  // the season's rules with a round's own over them, held to its points and
+  // downvotes, as the database holds them
+  function withOwn(s, own) {
+    var r = {};
+    RULE_KEYS.forEach(function (k) { r[k] = own && own[k] !== undefined ? own[k] : s[k]; });
+    r.max_per_track = Math.min(r.max_per_track, r.point_budget);
+    r.max_down_per_track = Math.min(r.max_down_per_track, r.downvotes);
+    return r;
+  }
+  function servicesWords(list) {
+    var names = SERVICES.filter(function (x) { return (list || []).indexOf(x[0]) !== -1; }).map(function (x) { return x[1]; });
+    return names.length === SERVICES.length ? "every service" : names.join(" and ") + " only";
+  }
+  // each rule in words, so a round's and its season's compare as a member
+  // would read them ("no limit" is the same whatever the points)
+  function ruleWords(r) {
+    var down = r.downvotes || 0;
+    return {
+      songs_per_round: r.songs_per_round + (r.songs_per_round === 1 ? " song" : " songs") + " each",
+      point_budget: r.point_budget + " points to give",
+      max_per_track: r.max_per_track >= r.point_budget ? "no limit on one song" : "at most " + r.max_per_track + " points on one song",
+      nonvoters_keep_points: r.nonvoters_keep_points ? "no penalty for not voting" : "a penalty for not voting",
+      downvotes: down ? down + (down === 1 ? " downvote" : " downvotes") : "no downvotes",
+      max_down_per_track: !down || r.max_down_per_track >= down ? "" : "at most " + r.max_down_per_track + " downvotes on one song",
+      services: servicesWords(r.services),
+      repeat_rule: "repeats: " + RULES.filter(function (x) { return x[0] === (r.repeat_rule || "warn"); })[0][1].toLowerCase()
+    };
+  }
+  // what a round sets for itself, in words, each of its own ([] when it's
+  // all the season's). Once it has opened its number of songs is fixed, not
+  // chosen, so it isn't listed as its own.
+  function ownList(r, s, ownDays, opened) {
+    var mine = ruleWords(r), theirs = ruleWords(s);
+    var out = RULE_KEYS.filter(function (k) { return mine[k] && mine[k] !== theirs[k] && !(opened && k === "songs_per_round"); })
+      .map(function (k) { return mine[k]; });
+    if (ownDays && ownDays.submit_days) out.push(days(ownDays.submit_days) + " to submit");
+    if (ownDays && ownDays.vote_days) out.push(days(ownDays.vote_days) + " to vote");
+    return out;
+  }
+  function ownLine(list) { return list.length ? "its own: " + list.join(", ") : "the season’s"; }
+
+  // A round's rules and days, folded, in its editor, the "Add a round" form
+  // and the setup's Rounds step: they start as the season's (r is the round,
+  // or the season itself for a new one). A round that has opened keeps its
+  // number of songs, and its days are moved on the Now tab.
+  function roundRulesFields(r, s, id, upcoming) {
+    return '<details class="cm-own-rules" data-own-rules><summary>Rules this round: <span data-sum="rules">' +
+        esc(ownLine(ownList(r, s, upcoming ? r : null, !upcoming))) + "</span></summary>" +
+      '<p class="block-note">They start as the season’s. Anything set differently here stays this round’s own, ' +
+        "even when the season’s settings change.</p>" +
+      votesFields(r, id, { round: true, songs: upcoming }) + (upcoming ? daysFields(r, s, id) : "") + "</details>";
+  }
+  // what a round's form holds now: { rules, own } (all its rules, and the
+  // ones that aren't the season's, with its own days), or { error }
+  function readOwn(box, s) {
+    var f = {};
+    ["songs_per_round", "point_budget", "max_per_track", "nonvoters_keep_points", "downvotes", "max_down_per_track",
+     "r_submit_days", "r_vote_days"].forEach(function (n) { f[n] = box.querySelector('[name="' + n + '"]'); });
+    var rules = readRules(box);
+    if (rules.error) return { error: rules.error };
+    var all = readVotes(f);
+    all.services = rules.services;
+    all.repeat_rule = rules.repeat_rule;
+    var own = ownRules(all, s);
+    if (f.r_submit_days && +f.r_submit_days.value) own.submit_days = +f.r_submit_days.value;
+    if (f.r_vote_days && +f.r_vote_days.value) own.vote_days = +f.r_vote_days.value;
+    return { rules: all, own: own,
+             days: { submit_days: f.r_submit_days ? +f.r_submit_days.value || null : undefined,
+                     vote_days: f.r_vote_days ? +f.r_vote_days.value || null : undefined } };
+  }
+  // the season a form belongs to: one being set up, or one on the page
+  function seasonOf(el) {
+    if (el.closest("#cmWizardForm")) return wizard && wizard.d;
+    var panel = el.closest(".cm-season");
+    return panel && ctx.seasons.filter(function (x) { return x.key === panel.getAttribute("data-season"); })[0];
   }
 
   function seasonRounds(key) {
@@ -157,14 +251,25 @@
   // submissions close at the first playlist, each round opens when the one
   // before closes voting. Local days, so it shows the same times of day.
   function addDays(d, n) { var x = new Date(d.getTime()); x.setDate(x.getDate() + n); return x; }
-  function schedule(firstClose, count, submitDays, voteDays) {
-    var out = [], closes = firstClose, opens;
-    for (var i = 0; i < count; i++) {
-      if (i === 0) opens = new Date(Math.max(Date.now(), addDays(closes, -submitDays).getTime()));
-      else { opens = addDays(closes, voteDays); closes = addDays(opens, submitDays); }
-      out.push({ opens: opens, closes: closes, voting: addDays(closes, voteDays) });
-    }
+  // rounds: [{ sd, vd }], each round's days to submit and to vote.
+  function schedule(firstClose, rounds) {
+    var out = [], closes = firstClose, opens, voting;
+    rounds.forEach(function (r, i) {
+      if (i === 0) opens = new Date(Math.max(Date.now(), addDays(closes, -r.sd).getTime()));
+      else { opens = voting; closes = addDays(opens, r.sd); }
+      voting = addDays(closes, r.vd);
+      out.push({ opens: opens, closes: closes, voting: voting });
+    });
     return out;
+  }
+  // how many of the rounds being set up have rules or days of their own
+  function ownCount(d) {
+    return d.rounds.filter(function (r) { return roundForCreate(r, [], d).rules; }).length;
+  }
+  // a round being set up: its own days, or the season's
+  function roundDays(r, d) {
+    var own = r.rules || {};
+    return { sd: own.submit_days || d.submit_days, vd: own.vote_days || d.vote_days };
   }
 
   // seasonRole, in a round's roles: the role it starts from
@@ -350,7 +455,7 @@
           '<label class="sub-label" for="cmAdd-' + esc(s.key) + '">Add a round at the end</label>' +
           '<input class="sub-input" id="cmAdd-' + esc(s.key) + '" name="name" maxlength="120" placeholder="Theme name">' +
           '<textarea class="sub-input sub-textarea" name="prompt" maxlength="2000" rows="2" placeholder="Theme description" aria-label="Theme description"></textarea>' +
-          '<div data-fill="new-round"></div>' + hideFields({}) +
+          '<div data-fill="new-round"></div>' + roundRulesFields(withOwn(s, {}), s, "cmAdd-" + esc(s.key) + "-r", true) + hideFields({}) +
           '<div class="sub-actions"><button type="submit" class="sub-btn sub-btn-quiet">Add round</button></div>' +
         "</form>" +
         "<h3>Settings</h3>" +
@@ -377,11 +482,10 @@
 
   // A round's own days to submit and to vote (README, Commissioner tools),
   // while it hasn't opened: blank is the season's.
-  function daysFields(r) {
-    var s = ctx.seasons.filter(function (x) { return x.key === r.season_key; })[0] || {};
+  function daysFields(r, s, id) {
     var pick = function (name, own, dflt, label) {
-      return '<span><label class="sub-label" for="cmD-' + name + "-" + esc(r.id) + '">' + label + "</label>" +
-        '<select class="sub-input" id="cmD-' + name + "-" + esc(r.id) + '" name="' + name + '">' +
+      return '<span><label class="sub-label" for="' + id + "-" + name + '">' + label + "</label>" +
+        '<select class="sub-input" id="' + id + "-" + name + '" name="' + name + '">' +
         '<option value=""' + (own ? "" : " selected") + ">The season’s (" + days(dflt || 1) + ")</option>" +
         range(1, 14).map(function (n) { return '<option value="' + n + '"' + (own === n ? " selected" : "") + ">" + days(n) + "</option>"; }).join("") +
         "</select></span>";
@@ -399,10 +503,16 @@
       : phase === "submitting" ? "Submissions close " + when(r.closes_at)
       : phase === "voting" ? "Voting closes " + when(r.voting_closes_at)
       : "Finished " + when(r.voting_closed_at || r.voting_closes_at);
+    // its own rules, while they can still change; after that they're simply
+    // the round's, whatever the season's became
+    var s = ctx.seasons.filter(function (x) { return x.key === r.season_key; })[0] || {};
+    var open = upcoming || phase === "submitting";
+    var mine = open ? ownList(r, s, null, !upcoming) : [];
     var canUp = upcoming && i > 0 && PFML.roundPhase(rounds[i - 1]) === "upcoming";
     var canDown = upcoming && i < rounds.length - 1;
     return '<li class="cm-season-round" data-round="' + esc(r.id) + '">' +
       '<div class="cm-season-round-head"><span><b>' + (i + 1) + ". " + esc(r.name) + "</b><small>" + esc(dates) + "</small>" +
+        (mine.length ? "<small>Its own rules: " + esc(mine.join(", ")) + "</small>" : "") +
         '<small data-people-round="' + esc(r.id) + '"></small></span>' +
         (upcoming ? '<span class="cm-move">' +
           '<button type="button" class="cm-icon" data-act="up" aria-label="Move ' + esc(r.name) + ' earlier"' + (canUp ? "" : " disabled") + ">↑</button>" +
@@ -413,8 +523,7 @@
         '<form class="sub-admin-form" data-act="rename">' +
           '<input class="sub-input" name="name" maxlength="120" value="' + esc(r.name) + '" aria-label="Round name">' +
           '<textarea class="sub-input sub-textarea" name="prompt" maxlength="2000" rows="2" aria-label="Description">' + esc(r.prompt) + "</textarea>" +
-          (upcoming || phase === "submitting" ? ruleFields(r, "cmR-" + r.id) + hideFields(r) : "") +
-          (upcoming ? daysFields(r) : "") +
+          (open ? roundRulesFields(r, s, "cmR-" + r.id, upcoming) + hideFields(r) : "") +
           // who wrote the prompt, any time; roles while it takes tracks
           '<div data-fill="round" data-roles="' + (upcoming || phase === "submitting" ? "1" : "") + '"></div>' +
           '<div class="sub-actions"><button type="submit" class="sub-btn sub-btn-quiet">Save</button></div>' +
@@ -430,10 +539,14 @@
       votesFields(s, id) + timingFields(s, id);
   }
 
-  function votesFields(s, id) {
-    return '<label class="sub-label" for="' + id + '-songs">Songs each player sends a round</label>' +
+  // a season's, or with opts.round a round's (opts.songs: it hasn't opened,
+  // so its number of songs can still change)
+  function votesFields(s, id, opts) {
+    var round = opts && opts.round;
+    return (round && !opts.songs ? "" :
+      '<label class="sub-label" for="' + id + '-songs">' + (round ? "Songs each player sends" : "Songs each player sends a round") + "</label>" +
       '<select class="sub-input" id="' + id + '-songs" name="songs_per_round">' +
-        options(range(1, 5), s.songs_per_round || 1, function (n) { return n + (n === 1 ? " song" : " songs"); }) + "</select>" +
+        options(range(1, 5), s.songs_per_round || 1, function (n) { return n + (n === 1 ? " song" : " songs"); }) + "</select>") +
       '<label class="sub-label" for="' + id + '-budget">Points each voter gives</label>' +
       '<select class="sub-input" id="' + id + '-budget" name="point_budget">' + options(range(5, 30), s.point_budget) + "</select>" +
       '<label class="sub-label" for="' + id + '-max">Most points on one song</label>' +
@@ -448,8 +561,8 @@
         options(range(1, 10), s.downvotes, function (n) { return n + (n === 1 ? " downvote" : " downvotes"); }) + "</select>" +
       '<label class="sub-label" for="' + id + '-downmax">Most downvotes on one song</label>' +
       '<select class="sub-input" id="' + id + '-downmax" name="max_down_per_track">' + downMaxOptions(s.downvotes, s.max_down_per_track) + "</select>" +
-      '<p class="block-note">Every point has to be spent; downvotes are optional, up to the limit. Nobody votes for their own song. ' +
-        "A player who doesn’t vote, when that costs them, keeps only their downvotes.</p>" +
+      (round ? "" : '<p class="block-note">Every point has to be spent; downvotes are optional, up to the limit. Nobody votes for their own song. ' +
+        "A player who doesn’t vote, when that costs them, keeps only their downvotes.</p>") +
       ruleFields(s, id);
   }
 
@@ -575,6 +688,8 @@
           var changed = changedRoles(roster, r.roles);
           if (Object.keys(changed).length) about.push(rolesSummary(changed));
           if (hideSummary(r)) about.push(hideSummary(r));
+          var mine = ownList(withOwn(d, r.rules), d, r.rules);
+          if (mine.length) about.push("its own rules: " + mine.join(", "));
           return '<li data-i="' + i + '"><div class="cm-season-round-head"><b>' + (i + 1) + ". " + esc(r.name) + "</b>" +
             '<span class="cm-move"><button type="button" class="cm-icon" data-act="w-up" aria-label="Move ' + esc(r.name) + ' earlier"' + (i ? "" : " disabled") + ">↑</button>" +
             '<button type="button" class="cm-icon" data-act="w-down" aria-label="Move ' + esc(r.name) + ' later"' + (i < d.rounds.length - 1 ? "" : " disabled") + ">↓</button>" +
@@ -585,7 +700,8 @@
         '<label class="sub-label" for="cmNew-rname">Add round</label>' +
         '<input class="sub-input" id="cmNew-rname" maxlength="120" placeholder="Theme name">' +
         '<textarea class="sub-input sub-textarea" id="cmNew-rprompt" maxlength="2000" rows="2" placeholder="Theme description" aria-label="Theme description"></textarea>' +
-        '<div id="cmNew-rpeople">' + promptersField([]) + rolesField(roster, {}) + "</div>" + hideFields({}) +
+        '<div id="cmNew-rpeople">' + promptersField([]) + rolesField(roster, {}) + "</div>" +
+        '<div id="cmNew-rrules">' + roundRulesFields(withOwn(d, {}), d, "cmNew-r", true) + "</div>" + hideFields({}) +
         '<div class="sub-actions"><button type="button" class="sub-btn sub-btn-quiet" data-act="w-add">Add round</button></div>' +
         '<p class="block-note">Round 1’s submissions close at the first playlist. Each round after it opens when the one before closes voting.</p>' +
         '<div class="cm-pair"><span><label class="sub-label" for="cmNew-date">Date of the first playlist</label>' +
@@ -618,7 +734,7 @@
   function previewHtml(d) {
     var first = firstClose(d);
     if (!first || !d.rounds.length) return '<div class="cm-sched" id="cmSched"></div>';
-    var rows = schedule(first, d.rounds.length, d.submit_days, d.vote_days);
+    var rows = schedule(first, d.rounds.map(function (r) { return roundDays(r, d); }));
     return '<div class="cm-sched" id="cmSched"><h4>The schedule</h4><ol>' + rows.map(function (x, i) {
       return "<li><b>" + esc(d.rounds[i].name) + "</b><span>Opens " + esc(when(x.opens.toISOString())) +
         " · submissions close " + esc(when(x.closes.toISOString())) + " · voting closes " + esc(when(x.voting.toISOString())) + "</span></li>";
@@ -637,6 +753,8 @@
       "<li>" + d.services.map(function (x) { return SERVICES.filter(function (y) { return y[0] === x; })[0][1]; }).join(", ") +
         "; repeats within a round: " + RULES.filter(function (x) { return x[0] === d.repeat_rule; })[0][1].toLowerCase() + "</li>" +
       "<li>" + esc(TIMING[d.timing].name) + ": " + days(d.submit_days) + " to submit, " + days(d.vote_days) + " to vote</li>" +
+      (ownCount(d) ? "<li>" + ownCount(d) + (ownCount(d) === 1 ? " round has rules of its own" : " rounds have rules of their own") +
+        ", listed above</li>" : "") +
       "<li>" + esc(rosterLine(wizardRoster(d))) + "</li>" +
       "<li>" + (d.prompt_rotation ? "Prompt rotation: each round’s winner writes the prompt two rounds on" : "No prompt rotation: you write the prompts") + "</li>" +
       "<li>" + (first ? "First playlist " + esc(when(first.toISOString())) : "No first playlist yet") + "</li>" +
@@ -698,8 +816,14 @@
   }
   // a round's own roles, as the database takes them: only for the players
   // still picked, and only when any differ from their season role
-  function roundForCreate(r, roster) {
+  // and its own rules and days, only what still differs from the season's
+  // (they can change after the round was added), held to its points
+  function roundForCreate(r, roster, d) {
     var out = { name: r.name, prompt: r.prompt, prompters: r.prompters, hide_prompt: !!r.hide_prompt, hide_prompter: !!r.hide_prompter };
+    var own = ownRules(withOwn(d, r.rules), d);
+    if (r.rules && r.rules.submit_days) own.submit_days = r.rules.submit_days;
+    if (r.rules && r.rules.vote_days) own.vote_days = r.rules.vote_days;
+    if (Object.keys(own).length) out.rules = own;
     var changed = changedRoles(roster, r.roles);
     if (Object.keys(changed).length) out.roles = fullRoles(roster, changed);
     return out;
@@ -732,9 +856,9 @@
               nonvoters_keep_points: d.nonvoters_keep_points, timing: d.timing, submit_days: d.submit_days, vote_days: d.vote_days,
               songs_per_round: d.songs_per_round, downvotes: d.downvotes, max_down_per_track: d.max_down_per_track,
               services: d.services, repeat_rule: d.repeat_rule, first_playlist_at: first.toISOString(),
-              rounds: d.rounds.map(function (r) { return roundForCreate(r, roster); }), players: roster };
+              rounds: d.rounds.map(function (r) { return roundForCreate(r, roster, d); }), players: roster };
     ask(document.querySelector('[data-act="w-create"]'), "Create " + d.name + " with " + d.rounds.length + (d.rounds.length === 1 ? " round" : " rounds") +
-        "? Its first round opens " + (schedule(first, 1, d.submit_days, d.vote_days)[0].opens.getTime() <= Date.now() + 60000 ? "straight away" : "on schedule") + ".",
+        "? Its first round opens " + (schedule(first, [roundDays(d.rounds[0], d)])[0].opens.getTime() <= Date.now() + 60000 ? "straight away" : "on schedule") + ".",
         "Create it").then(function (yes) {
       if (!yes) return;
       api().createSiteSeason(p).then(function () {
@@ -872,9 +996,10 @@
         wizardMsg("A round needs at least 2 DJs: they send the tracks.");
         return;
       }
-      var hidden = readHide(form);
+      var hidden = readHide(form), mine = readOwn($("cmNew-rrules"), d);
+      if (mine.error) { wizardMsg(mine.error); return; }
       d.rounds.push({ name: name, prompt: $("cmNew-rprompt").value.trim(), prompters: readPrompters(form), roles: roles,
-                      hide_prompt: hidden.hide_prompt, hide_prompter: hidden.hide_prompter });
+                      hide_prompt: hidden.hide_prompt, hide_prompter: hidden.hide_prompter, rules: mine.own });
     } else {
       var i = +b.closest("[data-i]").getAttribute("data-i");
       if (act === "w-remove") d.rounds.splice(i, 1);
@@ -921,6 +1046,15 @@
     if (t && t.name === "downvotes") {
       var down = +t.value, dmax = form.elements.max_down_per_track;
       dmax.innerHTML = downMaxOptions(down, dmax.value === "none" || dmax.value === "0" ? down : Math.min(+dmax.value, down));
+    }
+    // a round's folded rules say what's its own as they're changed
+    var ownBox = t && t.closest && t.closest("[data-own-rules]");
+    var ofSeason = ownBox && seasonOf(ownBox), read = ofSeason && readOwn(ownBox, ofSeason);
+    if (read && !read.error) {
+      var li = ownBox.closest("[data-round]");
+      var was = li && ctx.rounds.filter(function (x) { return x.id === li.getAttribute("data-round"); })[0];
+      var opened = !ownBox.querySelector('[name="songs_per_round"]');
+      ownBox.querySelector('[data-sum="rules"]').textContent = ownLine(ownList(withOwn(was || ofSeason, read.rules), ofSeason, read.days, opened));
     }
     if (form.id !== "cmWizardForm") return;
     // what's typed is kept as it's typed, not only on Next
@@ -977,7 +1111,10 @@
       var prompters = named ? readPrompters(form) : [];
       var changed = named ? readRoundRoles(form, roster) : {};
       var hidden = readHide(form);
-      done = api().addSiteSeasonRound(key, name, form.elements.prompt.value.trim()).then(function (rid) {
+      // its own rules and days go in with it, since it may open at once
+      var mine = readOwn(form, season || {});
+      if (mine.error) { panelMsg(form, mine.error); return; }
+      done = api().addSiteSeasonRound(key, name, form.elements.prompt.value.trim(), mine.own).then(function (rid) {
         var people = prompters.length || Object.keys(changed).length
           ? api().setSiteRoundPeople(rid, Object.keys(changed).length ? fullRoles(roster, changed) : null, prompters.length ? prompters : null)
           : null;
@@ -990,12 +1127,12 @@
       var n = form.elements.name.value.trim();
       if (!n) { panelMsg(form, "Give the round a name."); return; }
       var fields = { name: n, prompt: form.elements.prompt.value.trim() };
-      // a round still taking tracks can change its services and repeat rule
+      // a round still taking tracks can change its rules (README, Each
+      // round's own rules), and one that hasn't opened its songs too
       if (form.elements.repeat_rule) {
-        var rules = readRules(form);
-        if (rules.error) { panelMsg(form, rules.error); return; }
-        fields.services = rules.services;
-        fields.repeat_rule = rules.repeat_rule;
+        var own = readOwn(form, season || {});
+        if (own.error) { panelMsg(form, own.error); return; }
+        RULE_KEYS.forEach(function (k) { if (own.rules[k] !== undefined) fields[k] = own.rules[k]; });
         var hide = readHide(form);
         fields.hide_prompt = hide.hide_prompt;
         fields.hide_prompter = hide.hide_prompter;

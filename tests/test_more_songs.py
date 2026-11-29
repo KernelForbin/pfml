@@ -58,7 +58,7 @@ class TheDatabase(unittest.TestCase):
         self.assertIn("select not exists (select 1 from public.site_submissions s", function(self.sql, "my_submission_described"))
 
     def test_how_many_songs_is_fixed_once_a_round_opens(self):
-        self.assertIn("update public.site_rounds set songs_per_round = s.songs_per_round\n   where season_key = p_key and now() < opens_at;",
+        self.assertIn("update public.site_rounds set songs_per_round = s.songs_per_round\n   where season_key = p_key and now() < opens_at and songs_per_round = o.songs_per_round;",
                       function(self.sql, "update_site_season"))
 
     def test_accelerated_waits_for_every_song(self):

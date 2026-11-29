@@ -352,6 +352,12 @@ its own change with its own migration and rehearsal:
   Daily Double on the site), a repeat rule per round (off, warn, block),
   and announcements pushed to everyone. A block checks **this round
   only**, not the league's history (the user's call).
+- **Each round's own rules** (2026-11-28; README, Each round's own
+  rules): every round starts with the season's settings and can change
+  them. A setting is a round's own when it differs from the season's, and
+  `update_site_season` moves only the rounds still matching what the
+  season was. Nothing else records it, so keep any new season setting in
+  that comparison, and in `RULE_KEYS` in `seasons.js` (a test matches them).
 - **Deleting a round** (2026-10-25): the admin only, and only a round
   nobody really played (README, Deleting a round). Keep the "one player at
   most" rule: without it the real Round 7 would qualify between its close

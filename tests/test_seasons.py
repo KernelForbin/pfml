@@ -14,7 +14,7 @@ from test_submissions import function, read, schema
 SITE = ROOT / "site"
 MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-25_seasons.sql"
 REHEARSAL = ROOT / "supabase" / "checks" / "2026-10-25_seasons_rehearsal.sql"
-COMMISSIONER_CALLS = {"create_site_season": "jsonb", "update_site_season": "text, jsonb", "add_site_season_round": "text, text, text",
+COMMISSIONER_CALLS = {"create_site_season": "jsonb", "update_site_season": "text, jsonb", "add_site_season_round": "text, text, text, jsonb",
                       "move_site_season_round": "uuid, boolean", "remove_site_season_round": "uuid",
                       "set_site_season_players": "text, text[]"}
 INSIDE_ONLY = {"site_add_days": "timestamptz, int", "site_season_reschedule": "text", "site_season_shift": "text, interval",
@@ -66,12 +66,13 @@ class TheRules(unittest.TestCase):
 
     def test_rounds_follow_one_another(self):
         create = function(self.sql, "create_site_season")
-        self.assertIn("      closes := first_close;\n      opens := greatest(now(), public.site_add_days(closes, -s.submit_days));", create)
-        self.assertIn("      opens := public.site_add_days(closes, s.vote_days);\n      closes := public.site_add_days(opens, s.submit_days);", create)
-        self.assertIn("public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points,\n"
-                      "            s.songs_per_round, s.downvotes, s.max_down_per_track, s.services, s.repeat_rule,\n"
-                      "            coalesce((item->>'hide_prompt')::boolean, false), coalesce((item->>'hide_prompter')::boolean, false))\n"
-                      "    returning id into rid;", create)
+        # each with its own days, or the season's (2026-11-28; README, Each
+        # round's own rules)
+        self.assertIn("      closes := first_close;\n      opens := greatest(now(), public.site_add_days(closes, -coalesce(sd, s.submit_days)));", create)
+        self.assertIn("      opens := prev_vote;\n      closes := public.site_add_days(opens, coalesce(sd, s.submit_days));", create)
+        self.assertIn("    prev_vote := public.site_add_days(closes, coalesce(vd, s.vote_days));", create)
+        self.assertIn("opens, closes, true, prev_vote,", create)
+        self.assertIn("hide_prompt, hide_prompter, submit_days, vote_days)", create)
         self.assertIn("values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true,", create)
         again = function(self.sql, "site_season_reschedule")
         # from the latest round that has opened: its scheduled end, not an
@@ -106,7 +107,7 @@ class TheRules(unittest.TestCase):
 
     def test_rule_changes_reach_only_rounds_still_taking_tracks(self):
         fn = function(self.sql, "update_site_season")
-        self.assertIn("where season_key = p_key and closed_at is null and now() < closes_at;", fn)
+        self.assertIn("where n.id = r.id and r.season_key = p_key and r.closed_at is null and now() < r.closes_at;", fn)
         self.assertIn("perform public.site_season_reschedule(p_key);", fn)
 
 
@@ -223,10 +224,13 @@ class ThePages(unittest.TestCase):
         self.cm = read(SITE / "commissioner.js")
 
     def test_the_preview_lays_rounds_out_like_the_database(self):
-        sched = js_body(self.seasons, "function schedule(firstClose, count, submitDays, voteDays) {")
-        self.assertIn("if (i === 0) opens = new Date(Math.max(Date.now(), addDays(closes, -submitDays).getTime()));", sched)
-        self.assertIn("else { opens = addDays(closes, voteDays); closes = addDays(opens, submitDays); }", sched)
-        self.assertIn("out.push({ opens: opens, closes: closes, voting: addDays(closes, voteDays) });", sched)
+        # each round with its own days since 2026-11-28
+        sched = js_body(self.seasons, "function schedule(firstClose, rounds) {")
+        self.assertIn("if (i === 0) opens = new Date(Math.max(Date.now(), addDays(closes, -r.sd).getTime()));", sched)
+        self.assertIn("else { opens = voting; closes = addDays(opens, r.sd); }", sched)
+        self.assertIn("voting = addDays(closes, r.vd);", sched)
+        self.assertIn("return { sd: own.submit_days || d.submit_days, vd: own.vote_days || d.vote_days };",
+                      js_body(self.seasons, "function roundDays(r, d) {"))
 
     def test_what_the_page_sends_is_what_the_database_reads(self):
         create = js_body(self.seasons, "function create() {")

@@ -2323,7 +2323,8 @@ deadline stays at 8 PM across a daylight-saving change.
   that hasn't opened (↑ ↓ ✕); after a change the rounds that haven't
   opened are laid out again.
 - **Settings:** name, description, rules and timing.
-  - Rules reach every round whose submissions haven't closed.
+  - Rules reach every round whose submissions haven't closed, except
+    where a round has its own (Each round's own rules, below).
   - Days to submit and to vote move the rounds that haven't opened.
 - **Players:** tick and save; at least 2.
 - **The open round:** it's also in the round form above, for moving its
@@ -2446,7 +2447,8 @@ rules; the old one stays for the record):
 - How many songs a round takes can't change once it has opened
   (`site_rounds_voting_fixed`).
 - Downvotes freeze with the other voting rules when submissions close.
-- A season's change of songs reaches only its rounds that haven't opened.
+- A season's change of songs reaches only its rounds that haven't opened
+  and are still on the season's (Each round's own rules, below).
 
 **The database** (`supabase/migrations/2026-10-25_more_songs.sql`, the same
 block at the end of `schema.sql`):
@@ -2506,7 +2508,8 @@ warning it had, so nothing changes for Round 7.
 **Allowed services** (`services`, on `site_seasons` and `site_rounds`):
 any of Spotify, YouTube and SoundCloud, at least one. The season setup and
 the round form have a tick box for each, and a season's change reaches its
-rounds that are still taking tracks. On the Submit page the buttons for
+rounds that are still taking tracks, unless a round has its own (Each
+round's own rules). On the Submit page the buttons for
 the others are hidden, a line says "This round takes YouTube tracks only.",
 and a pasted link from another service is refused with the same words.
 `submit_track` refuses it too.
@@ -2606,6 +2609,88 @@ the notification switches and `site_rounds_export`.
   - when the repeat data failed to load, the repeat box vanished, block
     and all;
   - the form's own text still offered Spotify in a YouTube-only round.
+
+## Each round's own rules
+
+Asked 2026-11-28: "each round should have properties that are editable like
+the season ... Every new round created should default to the season's
+settings, but be changeable for that round as well."
+
+**What a round can set for itself:** songs a round, points to give, most on
+one song, the penalty for not voting, downvotes and most on one song,
+services allowed, the repeat rule, and days to submit and to vote. Timing
+(Steady, Accelerated, Speedy) stays the season's: it's how the whole
+season's deadlines move, not one round's.
+
+**Where:**
+
+- **Setting up a season:** the Rounds step's Add round has a folded "Rules
+  this round", starting as the season's. The list says what each round
+  sets for itself, and the summary counts them. The schedule preview lays
+  each round out with its own days, as the database does.
+- **Add a round at the end:** the same fold. Its rules go in with it
+  (`add_site_season_round`'s new `p_rules`), since a round added after the
+  season's last vote opens at once and couldn't change its songs after.
+- **Edit this round:** the same fold, while the round still takes tracks;
+  its songs and days only before it opens (as before:
+  `site_rounds_voting_fixed`, `set_site_round_days`). The round's row says
+  "Its own rules: ..." while it can still change.
+
+**The rule, the user's words: it defaults to the season's, and what's
+changed is the round's.** Nothing records which settings a round "owns".
+A round's setting is its own when it differs from the season's, and
+`update_site_season` reads the season as it was before the change and
+moves only the rounds still matching it. So:
+
+- a round set to 3 downvotes keeps them when the season goes to 2;
+- a round on the season's points follows a change of points;
+- a round set back to the season's value follows the season again.
+
+A round's most on one song is held to its own points (and its most
+downvotes on one song to its downvotes) by `least()`, so a season raising
+its most on one song to 12 gives a round with 10 points of its own 10,
+never more than it has. The page does the same (`withOwn`).
+
+**What the page sends:** only what differs from the season (`ownRules`),
+compared as a member would read it (`ruleWords`: "no limit" is the same
+whatever the points), and days only when one is picked. In the setup the
+difference is worked out again at Create, so a round whose own value the
+season later came to match sends nothing for it.
+
+**The database** (`supabase/migrations/2026-11-28_round_rules.sql`, the
+same block near the end of `schema.sql`):
+
+- `update_site_season`, as above.
+- `add_site_season_round(p_key, p_name, p_prompt, p_rules jsonb default
+  '{}')`: the old three-argument one is dropped, and a call without rules
+  still works (the default). Days out of 1 to 14 are refused.
+- `create_site_season`: each round's `rules`, and its days lay it out
+  (`prev_vote`), the same way `site_season_reschedule` does.
+
+**The stats:** the build takes a season's point budget as the most common
+one (`build.point_budget`), so a round with different points still counts
+its points as given, and the taste note says the season's number.
+
+**Checked:**
+
+- **Tests:** `tests/test_round_rules.py`, and the season, extras, more
+  songs, hidden prompts, roles and commissioner tools tests updated to the
+  new code.
+- **The rehearsal:** `supabase/checks/2026-11-28_round_rules_rehearsal.sql`
+  sets up a season with rounds of their own, edits one, changes the season
+  three times and adds rounds with and without rules: "12 checks held" on
+  the local Postgres (the schema fresh, and the migration run on top), with
+  the seasons, roles, hidden prompts, add person and commissioner tools
+  rehearsals still holding.
+- **In a browser,** at 1280 and 375, light and dark, against a stand-in
+  following the same rules, with real clicks: a round's own rules saved,
+  then a season change (the round kept its own and followed the rest); a
+  round added at the end with its own points and days; a season set up
+  with one round of its own. No sideways scroll at 375; text 5.3:1 or
+  more.
+- **Found and fixed in the browser:** an open round listed its song count
+  as "its own" after the season's changed; it's fixed once a round opens,
+  not chosen, so it's left out.
 
 ## Commissioner tools
 

@@ -680,8 +680,10 @@
     updateSiteSeason: function (key, fields) {
       return client.rpc("update_site_season", { p_key: key, p: fields }).then(must);
     },
-    addSiteSeasonRound: function (key, name, prompt) {
-      return client.rpc("add_site_season_round", { p_key: key, p_name: name, p_prompt: prompt }).then(must);
+    // rules: the round's own rules and days, whatever isn't the season's
+    // (README, Each round's own rules)
+    addSiteSeasonRound: function (key, name, prompt, rules) {
+      return client.rpc("add_site_season_round", { p_key: key, p_name: name, p_prompt: prompt, p_rules: rules || {} }).then(must);
     },
     moveSiteSeasonRound: function (roundId, earlier) {
       return client.rpc("move_site_season_round", { p_round: roundId, p_earlier: earlier }).then(must);

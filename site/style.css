@@ -2324,9 +2324,10 @@ main[data-tab="more"] [data-panel]:not([data-panel="more"]) { display: none; }
 .cm-role { flex: none; width: auto; margin: 0; padding: 6px 8px; font-size: 0.86rem; }
 .cm-player-role { align-items: center; justify-content: space-between; padding: 4px 4px 4px 10px; border: 1px solid var(--border-soft); border-radius: 8px; }
 .cm-player-role > span { min-width: 0; overflow-wrap: anywhere; }
-.cm-people-pick { margin-top: 8px; }
-.cm-people-pick > summary { color: var(--magenta-text); font-size: 0.88rem; cursor: pointer; overflow-wrap: anywhere; }
-.cm-people-pick > summary span { color: var(--ink); }
+.cm-people-pick, .cm-own-rules { margin-top: 8px; }
+.cm-people-pick > summary, .cm-own-rules > summary { color: var(--magenta-text); font-size: 0.88rem; cursor: pointer; overflow-wrap: anywhere; }
+.cm-people-pick > summary span, .cm-own-rules > summary span { color: var(--ink); }
+.cm-own-rules > .block-note { margin-top: 6px; }
 .cm-people-pick > .cm-checks, .cm-people-pick > .block-note { margin-top: 6px; }
 .cm-season-round-head small[data-people-round]:empty { display: none; }
 .sub-prompter, .rp-prompter { margin: 6px 0 0; color: var(--muted); font-size: 0.9rem; }

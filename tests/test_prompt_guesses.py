@@ -90,7 +90,7 @@ class TheDatabase(unittest.TestCase):
         self.assertIn("and public.site_round_phase(old.id) not in ('upcoming', 'submitting') then", fixed)
         self.assertIn("create trigger site_rounds_hiding_fixed before update on public.site_rounds", MIG)
         create = function(self.sql, "create_site_season")
-        self.assertIn("coalesce((item->>'hide_prompt')::boolean, false), coalesce((item->>'hide_prompter')::boolean, false))", create)
+        self.assertIn("coalesce((item->>'hide_prompt')::boolean, false), coalesce((item->>'hide_prompter')::boolean, false), sd, vd)", create)
 
     def test_a_guess_is_a_spectators_until_their_ballot(self):
         save = function(self.sql, "save_prompt_guess")
@@ -200,8 +200,8 @@ class ThePages(unittest.TestCase):
 
     def test_the_commissioner_sets_what_to_hide(self):
         seasons = read(SITE / "seasons.js")
-        self.assertIn("hide_prompt: hidden.hide_prompt, hide_prompter: hidden.hide_prompter });", seasons)
-        self.assertIn("hide_prompt: !!r.hide_prompt, hide_prompter: !!r.hide_prompter };", js_body(seasons, "function roundForCreate(r, roster) {"))
+        self.assertIn("hide_prompt: hidden.hide_prompt, hide_prompter: hidden.hide_prompter, rules: mine.own });", seasons)
+        self.assertIn("hide_prompt: !!r.hide_prompt, hide_prompter: !!r.hide_prompter };", js_body(seasons, "function roundForCreate(r, roster, d) {"))
         self.assertIn("fields.hide_prompt = hide.hide_prompt;", seasons)
         self.assertIn("if (hidden.hide_prompt || hidden.hide_prompter) return api().updateSiteRound(rid, hidden);", seasons)
 
