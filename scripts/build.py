@@ -2022,10 +2022,16 @@ def build_profiles(season_datas):
     Everything here is summed from the season data rather than from the raw
     CSVs, so it agrees with what the season pages show."""
     profiles = {}
+    # Every track anyone gave points to, once each, for the profile's Tracks
+    # they backed most (asked 2026-11-30). Each is already in its
+    # submitter's own tracks, so it's written as [submitter id, place in
+    # their tracks], and each player's list points into this by position:
+    # copying the track for every voter doubled profiles.json.
+    given_tracks = []
 
     def profile(pid, name):
         return profiles.setdefault(pid, {"id": pid, "name": name, "seasons": [], "tracks": [],
-                                         "_fans": {}, "_favorites": {}, "pointsGiven": 0, "prompts": []})
+                                         "_fans": {}, "_favorites": {}, "_given": [], "pointsGiven": 0, "prompts": []})
 
     for d in season_datas:
         # (a season with no rounds has no standings or songs: adds nothing)
@@ -2048,15 +2054,17 @@ def build_profiles(season_datas):
                     "with": [o for o in by["people"] if o["id"] != w["id"]],   # a shared prompt
                 })
             for s in r["songs"]:
+                given_at = None   # this track's place in given_tracks, once someone backs it
                 sub = profile(s["submitterId"], s["submitterName"])
-                sub["tracks"].append(with_link({
+                track = with_link({
                     "title": s["title"], "artistText": s["artistText"], "album": s["album"],
                     "spotifyId": s["spotifyId"], "art": s.get("art"), "points": s["points"], "place": s["place"],
                     # for sorting by voters, and "3rd of 16" (the round's size)
                     "backers": s["backers"], "field": len(r["songs"]),
                     "roundId": r["id"], "roundName": r["name"], "roundNumber": n,
                     "seasonKey": d["key"], "seasonLabel": d["label"],
-                }, s))
+                }, s)
+                sub["tracks"].append(track)
                 for voter, pts in s["votes"]:
                     if pts <= 0:
                         continue
@@ -2064,6 +2072,10 @@ def build_profiles(season_datas):
                     v = profile(voter, names.get(voter, "Unknown"))
                     v["_favorites"][s["submitterId"]] = v["_favorites"].get(s["submitterId"], 0) + pts
                     v["pointsGiven"] += pts
+                    if given_at is None:
+                        given_at = len(given_tracks)
+                        given_tracks.append((s["submitterId"], track))
+                    v["_given"].append((given_at, pts))
 
     def top_people(totals):
         ranked = sorted(totals.items(), key=lambda kv: (-kv[1], profiles[kv[0]]["name"] if kv[0] in profiles else kv[0]))
@@ -2085,13 +2097,19 @@ def build_profiles(season_datas):
             "tasteTwins": [{"id": t["id"], "name": profiles[t["id"]]["name"], "rounds": t["rounds"]}
                            for t in twins.get(pid, []) if t["id"] in profiles],
             "pointsGiven": p["pointsGiven"],
+            # [track, points they gave it], most points first, newest first
+            # on a tie (given_tracks is in season and round order)
+            "given": [[i, pts] for i, pts in sorted(p["_given"], key=lambda g: (-g[1], -g[0]))],
             # newest first; a shared prompt counts once for each writer
             "prompts": p["prompts"][::-1],
             "promptCounts": {"total": len(p["prompts"]),
                              "commissioner": sum(1 for x in p["prompts"] if x["commissioner"]),
                              "won": sum(1 for x in p["prompts"] if not x["commissioner"])},
         }
-    return {"players": dict(sorted(out.items()))}
+    # where each backed track sits in its submitter's sorted tracks
+    at = {id(t): k for x in out.values() for k, t in enumerate(x["tracks"])}
+    return {"players": dict(sorted(out.items())),
+            "givenTracks": [[pid, at[id(track)]] for pid, track in given_tracks]}
 
 
 def build_vault(season_datas):

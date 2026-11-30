@@ -1529,7 +1529,28 @@ body.auth-checking::before {
 .pf-track-tools .rp-jump { display: inline-block; width: auto; }
 .pf-track-dir, .pf-track-more { font-family: inherit; cursor: pointer; }
 .pf-track-dir span { color: var(--magenta-text); }
-.pf-track-more { margin: 14px 0 0; }
+/* Votes: the points they gave stand out from the rest */
+.pf-gave { color: var(--magenta-text); font-weight: 700; }
+/* Tracks and Votes (app.js pagedList): Show all opens pages, with 36px
+   buttons so first, last, the current page, its neighbours and both
+   arrows fit a phone's width on one line */
+.pf-list-more { display: grid; gap: 12px; margin: 14px 0 0; }
+.pf-list-more .pf-track-more { margin: 0; }
+.pf-list-more > .pf-track-more { justify-self: start; }   /* a pill, not a full-width bar */
+.pf-pages { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }   /* the widest, ‹ 1 … 13 14 15 … 28 ›, is 320px at 4px: 336 at 6 wrapped at 375 */
+.pf-page {
+  min-width: 36px; height: 36px; padding: 0 8px; border: 1px solid var(--border); border-radius: 999px;
+  background: var(--card); color: var(--ink); font: inherit; font-size: 0.9rem; font-weight: 600; cursor: pointer;
+}
+.pf-page[aria-current="page"] { background: var(--magenta); border-color: var(--magenta); color: #fff; }
+.pf-page:disabled { opacity: .4; cursor: default; }
+@media (hover: hover) { .pf-page:not(:disabled):not([aria-current="page"]):hover { border-color: var(--magenta-text); color: var(--magenta-text); } }
+.pf-page-gap { padding: 0 2px; color: var(--muted); }
+.pf-pages-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.pf-pages-at { font-size: 0.85rem; color: var(--muted); }
+.pf-per { display: inline-flex; align-items: center; gap: 8px; }
+/* beside its label even on phones, where .rp-jump goes full width */
+.pf-per .rp-jump { display: inline-block; width: auto; margin: 0; }
 .pf-album { font-size: 0.82rem; }
 .pf-fans { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 14px; }
 .pf-people {

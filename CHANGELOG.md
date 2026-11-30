@@ -1,5 +1,26 @@
 # Changelog
 
+## 2026-11-30 (follow-up 3): Votes on profiles, and pages for Tracks and Votes
+
+- **Asked:** on a profile, the tracks a player gave the most points to,
+  the top few first and the rest a click away; then in pages of 25 to
+  click through, with 50, 100 or all a page once it's open; then the same
+  for Tracks, with the new section called Votes, under Tracks, sorted most
+  points first with a switch to fewest first.
+- **Changed:** `build_profiles` gives each player `given` and
+  `profiles.json` a `givenTracks` list that points into the submitters'
+  own tracks (496KB on the real data, from 390KB; copying each track per
+  voter had made it 846KB). The profile's new Votes section and Tracks
+  share `pagedList`: the top 5, Show all, page buttons, Per page and Show
+  the top 5. Needs a publish for the data; until then the page hides Votes.
+- **Verified:** the new build test checks every vote with points comes
+  through once, most first, summing to points given; one real player's 685
+  votes matched `votes.csv`. On a stubbed copy with the real seasons, at
+  375px and desktop, light and dark, with real clicks: Show all, page 2,
+  Per page 50 then All, Show the top 5, fewest first, the last page, Tracks
+  paging and re-sorting while open; no sideways scroll, the widest page row
+  on one line, contrast at least 5.29:1. The suite passes.
+
 ## 2026-11-30 (follow-up 2): Your giftee in the round's tile
 
 - **Asked:** put the draw on Home inside the round's tile, not a card of

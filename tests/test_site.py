@@ -731,7 +731,7 @@ class ProfilePage(unittest.TestCase):
         code = js.split("/* ---- profile page", 1)[1].split("/* ---- round page", 1)[0]
         ids = set(re.findall(r'\$\("(\w+)"\)', code)) | set(re.findall(r'setBlock\("(\w+)"', code))
         ids |= {i for group in re.findall(r"\[([^\]]*)\]\.forEach", code) for i in re.findall(r'"([\w-]+)"', group)}
-        ids -= {"pfPick", "pfReacts", "pfSort", "pfDir"}   # created by the code itself
+        ids -= {"pfPick", "pfReacts", "pfSort", "pfDir", "pfVoteDir"}   # created by the code itself
         page = read("profile.html")
         self.assertTrue(ids)
         for i in sorted(ids):
@@ -771,6 +771,62 @@ class ProfilePage(unittest.TestCase):
         for field in used:
             with self.subTest(field):
                 self.assertIn('"%s":' % field, built)
+
+    def test_tracks_and_votes_share_top_5_then_pages(self):
+        # asked 2026-11-30: the top 5, and Show all opens pages of 25 to
+        # click through, never one long list; once open, 25, 50, 100 or all
+        # a page; Show the top 5 closes it. Tracks and Votes work alike.
+        js = read("app.js")
+        self.assertIn("var LIST_SHOWN = 5, LIST_PAGE = 25, LIST_PER_PAGE = [25, 50, 100, 0];   // 0: all", js)
+        paged = js_function(js, "function pagedList(host, block, name, what)")
+        self.assertIn('list.innerHTML = items.slice(0, LIST_SHOWN).join("");', paged)
+        self.assertIn('pill("Show all " + items.length, \' data-page="0"\')', paged)
+        self.assertIn("var from = page * per, to = Math.min(from + per, items.length);", paged)
+        self.assertIn('list.innerHTML = items.slice(from, to).join("");', paged)
+        self.assertIn('page = to === "top" ? null : Math.max(0, Math.min(pages - 1, Number(to)));', paged)
+        self.assertNotIn("insertAdjacentHTML", paged)   # never piles pages up
+        # the per-page menu only on the open view, after the top-5 return
+        top5 = paged.index("if (page === null) {")
+        self.assertGreater(paged.index("<select id=\"' + perId + '\""), paged.index("return;", top5))
+        self.assertIn('">" + (n ? n : "All " + items.length) + "</option>"', paged)
+        # a new size keeps the first track showing on screen
+        self.assertIn("var first = page * per;", paged)
+        self.assertIn("per = Number(ev.target.value) || items.length;", paged)
+        self.assertIn("page = Math.floor(first / per);", paged)
+        # a new order while open starts at the first page
+        self.assertIn("if (page !== null) page = 0;", paged)
+        # the page buttons: first, last, the current one and its neighbours
+        pages = js_function(js, "function pageButtons(count, cur)")
+        self.assertIn("if (i === 0 || i === count - 1 || Math.abs(i - cur) <= 1) out.push(i);", pages)
+        self.assertIn("else if (out[out.length - 1] !== null) out.push(null);", pages)
+        # both sections use it
+        tracks = js_function(js, "function renderProfileTracks(prof)")
+        self.assertIn('var paged = pagedList(host, "block-tracks", "pfTracks", "their tracks");', tracks)
+        self.assertIn("paged.set(sortTracks(tracks, sort, reversed).map(trackCard));", tracks)
+        votes = js_function(js, "function renderProfileVotes(profiles, prof, name)")
+        self.assertIn('var paged = pagedList(host, "block-votes", "pfVotes", "their votes");', votes)
+
+    def test_votes_most_points_first_or_fewest(self):
+        # asked 2026-11-30: every track they gave points to, most points
+        # first, and a switch to fewest first, ties newest first either way
+        js = read("app.js")
+        votes = js_function(js, "function renderProfileVotes(profiles, prof, name)")
+        self.assertIn("var ref = profiles.givenTracks[g[0]], sub = ref && profiles.players[ref[0]];", votes)
+        self.assertIn('var label = reversed ? "Fewest points first" : "Most points first";', votes)
+        self.assertIn("return a.pts - b.pts || trackWhen(b.t) - trackWhen(a.t) || a.at - b.at;", votes)
+        self.assertIn('$("pfVoteDir").addEventListener("click", function () { reversed = !reversed; draw(); });', votes)
+        card = js_function(js, "function voteCard(v)")
+        self.assertIn("""<b class="pf-gave">Gave ' + v.pts + " " + plural(v.pts, "point") + "</b>\"""", card)
+        self.assertIn('" &middot; sent by " + esc(v.sub.name)', card)
+        init = js_function(js, "function initProfile()")
+        self.assertIn('if (profiles && profiles.givenTracks) renderProfileVotes(profiles, prof, p.name);\n'
+                      '      else $("block-votes").hidden = true;', init)
+        self.assertLess(init.index("renderProfileTracks(prof);"), init.index("renderProfileVotes("))
+        # on the page right under Tracks
+        page = read("profile.html")
+        self.assertIn('<section class="shell block" id="block-votes">\n    <h2>Votes</h2>', page.replace("\r\n", "\n"))
+        self.assertLess(page.index('id="block-tracks"'), page.index('id="block-votes"'))
+        self.assertLess(page.index('id="block-votes"'), page.index('id="block-fans"'))
 
     def test_profile_defaults_to_the_signed_in_member(self):
         init = js_function(read("app.js"), "function initProfile()")

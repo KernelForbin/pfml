@@ -321,7 +321,7 @@ class ProfilePrompts(unittest.TestCase):
         self.assertLess(html.index('id="block-seasons"'), html.index('id="block-prompts"'))
         self.assertLess(html.index('id="block-prompts"'), html.index('id="block-tracks"'))
         # hidden with the other profiles.json sections when that file is missing
-        self.assertIn('["block-seasons", "block-prompts", "block-tracks", "block-fans"]', self.js)
+        self.assertIn('["block-seasons", "block-prompts", "block-tracks", "block-votes", "block-fans"]', self.js)
 
     def test_it_splits_commissioner_prompts_from_round_wins(self):
         self.assertIn('"<b>" + n.commissioner + "</b> as the commissioner, <b>" + n.won + "</b> from "', self.fn)

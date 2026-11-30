@@ -502,6 +502,45 @@ class Profiles(unittest.TestCase):
         self.assertEqual((e["backers"], e["field"]), (2, 2))
         self.assertEqual(a["album"], song(seasons[0], "a")["album"])
 
+    def test_every_track_they_gave_points_to_most_first(self):
+        # Tracks they backed most (asked 2026-11-30): every vote with points,
+        # resolved through givenTracks to the submitter's own track
+        seasons = self.seasons()
+        built = build.build_profiles(seasons)
+        players, refs = built["players"], built["givenTracks"]
+        want = sorted((voter, d["key"], r["id"], s["spotifyId"], pts)
+                      for d in seasons for r in d["rounds"] for s in r["songs"] for voter, pts in s["votes"] if pts > 0)
+        got = []
+        for pid, p in players.items():
+            for i, pts in p["given"]:
+                sub, k = refs[i]
+                t = players[sub]["tracks"][k]
+                got.append((pid, t["seasonKey"], t["roundId"], t["spotifyId"], pts))
+            self.assertEqual(sum(pts for _, pts in p["given"]), p["pointsGiven"])
+            # most points first, and newest first on a tie
+            order = [(-pts, -i) for i, pts in p["given"]]
+            self.assertEqual(order, sorted(order), pid)
+        self.assertEqual(sorted(got), want)
+        # each backed track written once, and none that nobody backed
+        self.assertEqual(len(refs), len({(r[0], r[1]) for r in refs}))
+        self.assertEqual(len(refs), len({(x[1], x[2], x[3]) for x in want}))
+        # Dan's 0-point row on c is a comment, not a vote
+        self.assertNotIn(("p4", "c"), {(x[0], x[3]) for x in got})
+
+    def test_a_downvote_isnt_in_their_votes(self):
+        # Season 1 allowed downvotes (35 on the real data): Votes lists the
+        # tracks they gave points to, so a downvote stays out
+        down = {"id": "r1", "name": "Round One", "created": "2025-01-01T00:00:00Z",
+                "subs": [("a", "p1"), ("b", "p2"), ("c", "p3")],
+                "votes": [("p1", "b", 3), ("p1", "c", -1), ("p2", "a", 2), ("p3", "a", 1)]}
+        with sandbox() as root, quiet():
+            s1, _ = build.build_season(make_season(root / "data" / "season1", [down]), "season1", "Season 1")
+        built = build.build_profiles([s1])
+        self.assertEqual(-1, next(p for v, p in song(s1, "c")["votes"] if v == "p1"))   # in the data
+        refs, players = built["givenTracks"], built["players"]
+        mine = [(players[refs[i][0]]["tracks"][refs[i][1]]["spotifyId"], pts) for i, pts in players["p1"]["given"]]
+        self.assertEqual(mine, [("b", 3)])
+
     def test_each_season_finish_with_its_field_size(self):
         p = build.build_profiles(self.seasons())["players"]
         s = p["p2"]["seasons"]

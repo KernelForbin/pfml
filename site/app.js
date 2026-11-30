@@ -2791,9 +2791,7 @@
   // Every track they've sent (asked 2026-11-20), best first like the old
   // Best tracks list, and sortable: each way has its natural direction
   // first, and the button flips it. Ties go newest first, then by title.
-  // The first TRACKS_SHOWN show until "Show all"; the sort and the
-  // expanded state stay as they are while the other changes.
-  var TRACKS_SHOWN = 5;
+  // It shows its top 5 and opens in pages (pagedList), as Votes does.
   var ABC = new Intl.Collator(undefined, { sensitivity: "base", numeric: true, ignorePunctuation: true });
 
   function trackWhen(t) {   // play order: season, then round
@@ -2841,12 +2839,106 @@
       '</span><span class="rl-go" aria-hidden="true">&rarr;</span></a>';
   }
 
+  // Tracks and Votes (asked 2026-11-30, to work alike): the top 5, and
+  // Show all opens the list in pages to click through (never one long
+  // list), 25 a page unless the reader picks 50, 100 or all of them, a
+  // choice offered only once it's open; Show the top 5 closes it. set()
+  // takes the cards in order, and a new order while it's open starts again
+  // at the first page.
+  var LIST_SHOWN = 5, LIST_PAGE = 25, LIST_PER_PAGE = [25, 50, 100, 0];   // 0: all
+
+  // Which page buttons to show: the first, the last, and the current one
+  // with its neighbours; null marks a gap.
+  function pageButtons(count, cur) {
+    var out = [];
+    for (var i = 0; i < count; i++) {
+      if (i === 0 || i === count - 1 || Math.abs(i - cur) <= 1) out.push(i);
+      else if (out[out.length - 1] !== null) out.push(null);
+    }
+    return out;
+  }
+
+  // name: the per-page menu's id prefix; what: "tracks", for the labels
+  function pagedList(host, block, name, what) {
+    var items = [], per = LIST_PAGE, pages = 1;
+    var page = null;   // null: the top 5; otherwise which page
+    var perId = name + "Per";
+    var list = el("div", "rl");
+    var bar = el("div", "pf-list-more");
+    host.appendChild(list);
+    host.appendChild(bar);
+    function pill(label, attrs) {
+      return '<button type="button" class="pill pf-track-more"' + attrs + ">" + label + "</button>";
+    }
+    function draw() {
+      if (page === null) {
+        list.innerHTML = items.slice(0, LIST_SHOWN).join("");
+        bar.innerHTML = items.length > LIST_SHOWN ? pill("Show all " + items.length, ' data-page="0"') : "";
+        return;
+      }
+      var from = page * per, to = Math.min(from + per, items.length);
+      list.innerHTML = items.slice(from, to).join("");
+      bar.innerHTML =
+        (pages > 1 ? '<nav class="pf-pages" aria-label="Pages of ' + what + '">' +
+          '<button type="button" class="pf-page" data-page="' + (page - 1) + '" aria-label="Previous page"' + (page === 0 ? " disabled" : "") + ">&lsaquo;</button>" +
+          pageButtons(pages, page).map(function (i) {
+            return i === null ? '<span class="pf-page-gap" aria-hidden="true">&hellip;</span>'
+              : '<button type="button" class="pf-page" data-page="' + i + '"' + (i === page ? ' aria-current="page"' : "") +
+                ' aria-label="Page ' + (i + 1) + '">' + (i + 1) + "</button>";
+          }).join("") +
+          '<button type="button" class="pf-page" data-page="' + (page + 1) + '" aria-label="Next page"' + (page === pages - 1 ? " disabled" : "") + ">&rsaquo;</button>" +
+          "</nav>" : "") +
+        '<div class="pf-pages-foot"><span class="pf-pages-at">' + (from + 1) + "&ndash;" + to + " of " + items.length + "</span>" +
+        // In .rp-jump, like Sort by, for its ▾ and its width.
+        '<span class="pf-per"><label class="pf-track-label" for="' + perId + '">Per page</label>' +
+        '<span class="rp-jump"><select id="' + perId + '" class="rp-jump-select">' + LIST_PER_PAGE.map(function (n) {
+          var v = n || items.length;
+          return '<option value="' + n + '"' + (v === per ? " selected" : "") + ">" + (n ? n : "All " + items.length) + "</option>";
+        }).join("") + "</select></span></span>" +
+        pill("Show the top " + LIST_SHOWN, ' data-page="top"') + "</div>";
+    }
+    // Redraws, starting a new page (or the top 5) at the top of the
+    // section, and puts the keyboard back where it was.
+    function settle(focus) {
+      draw();
+      $(block).scrollIntoView({ behavior: "instant", block: "start" });
+      var here = focus();
+      if (here) here.focus({ preventScroll: true });
+    }
+    bar.addEventListener("click", function (ev) {
+      var b = ev.target.closest("button[data-page]");
+      if (!b || b.disabled) return;
+      var to = b.getAttribute("data-page");
+      page = to === "top" ? null : Math.max(0, Math.min(pages - 1, Number(to)));
+      settle(function () {
+        return page === null ? bar.querySelector("button") : bar.querySelector('[aria-current="page"]') || $(perId);
+      });
+    });
+    bar.addEventListener("change", function (ev) {
+      if (ev.target.id !== perId) return;
+      // the page that holds the first track showing now, at the new size
+      var first = page * per;
+      per = Number(ev.target.value) || items.length;
+      pages = Math.ceil(items.length / per);
+      page = Math.floor(first / per);
+      settle(function () { return $(perId); });
+    });
+    return {
+      set: function (html) {
+        items = html;
+        pages = Math.ceil(items.length / per);
+        if (page !== null) page = 0;
+        draw();
+      }
+    };
+  }
+
   function renderProfileTracks(prof) {
     var host = $("pfTracks");
     host.innerHTML = "";
     var tracks = (prof && prof.tracks) || [];
     if (!tracks.length) { host.appendChild(empty("No tracks submitted yet.")); return; }
-    var sort = TRACK_SORTS[0], reversed = false, all = false;
+    var sort = TRACK_SORTS[0], reversed = false;
     var tools = el("div", "pf-track-tools",
       '<label class="pf-track-label" for="pfSort">Sort by</label>' +
       // In .rp-jump, like the player menu above, for its ▾ and its width.
@@ -2854,20 +2946,13 @@
         return '<option value="' + x.key + '">' + esc(x.label) + "</option>";
       }).join("") + "</select></div>" +
       '<button type="button" class="pill pf-track-dir" id="pfDir"></button>');
-    var list = el("div", "rl");
-    var more = el("button", "pill pf-track-more");
-    more.type = "button";
     host.appendChild(tools);
-    host.appendChild(list);
-    if (tracks.length > TRACKS_SHOWN) host.appendChild(more);
+    var paged = pagedList(host, "block-tracks", "pfTracks", "their tracks");
     function draw() {
       var dir = $("pfDir");
       dir.innerHTML = '<span aria-hidden="true">&#8645;</span> ' + esc(reversed ? sort.last : sort.first);
       dir.setAttribute("aria-label", (reversed ? sort.last : sort.first) + ". Reverse the order");
-      var shown = sortTracks(tracks, sort, reversed);
-      list.innerHTML = (all ? shown : shown.slice(0, TRACKS_SHOWN)).map(trackCard).join("");
-      more.textContent = all ? "Show fewer" : "Show all " + tracks.length + " tracks";
-      more.setAttribute("aria-expanded", all ? "true" : "false");
+      paged.set(sortTracks(tracks, sort, reversed).map(trackCard));
     }
     $("pfSort").addEventListener("change", function () {
       sort = TRACK_SORTS.filter(function (x) { return x.key === $("pfSort").value; })[0] || TRACK_SORTS[0];
@@ -2875,12 +2960,53 @@
       draw();
     });
     $("pfDir").addEventListener("click", function () { reversed = !reversed; draw(); });
-    more.addEventListener("click", function () {
-      all = !all;
-      draw();
-      // back to the top of the list when it shrinks, not left far below it
-      if (!all) $("block-tracks").scrollIntoView({ behavior: "instant", block: "start" });
-    });
+    draw();
+  }
+
+  // Votes (asked 2026-11-30): every track they gave points to, most points
+  // first, and the button flips it to fewest first; ties go newest first
+  // either way. Laid out like Tracks above it. profiles.json lists each as
+  // [track, points they gave], most first, and the track as [submitter,
+  // place in the submitter's own tracks] (build.build_profiles).
+  function voteCard(v) {
+    var t = v.t;
+    var href = "round?s=" + encodeURIComponent(t.seasonKey) + "&r=" + encodeURIComponent(t.roundId);
+    var art = t.art ? '<img class="rl-art" src="' + esc(t.art) + '" alt="" loading="lazy" referrerpolicy="no-referrer">'
+                    : '<span class="rl-art is-empty" aria-hidden="true">&#9835;</span>';
+    return '<a class="rl-card" href="' + href + '">' + art +
+      '<span class="rl-text"><span class="rl-num">' + esc(t.seasonLabel) + " &middot; Round " + t.roundNumber + " &middot; " + esc(t.roundName) + "</span>" +
+      '<span class="rl-name">' + esc(t.title) + "</span>" +
+      '<span class="rl-sub">' + esc(t.artistText) + " &middot; sent by " + esc(v.sub.name) + "</span>" +
+      '<span class="rl-counts"><b class="pf-gave">Gave ' + v.pts + " " + plural(v.pts, "point") + "</b>" +
+      (t.place ? " &middot; finished " + ordinal(t.place) + (t.field ? " of " + t.field : "") + " with " + t.points
+               : " &middot; " + t.points + " in all") + "</span>" +
+      '</span><span class="rl-go" aria-hidden="true">&rarr;</span></a>';
+  }
+
+  function renderProfileVotes(profiles, prof, name) {
+    var host = $("pfVotes");
+    host.innerHTML = "";
+    var votes = ((prof && prof.given) || []).map(function (g, i) {
+      var ref = profiles.givenTracks[g[0]], sub = ref && profiles.players[ref[0]];
+      return sub && sub.tracks[ref[1]] ? { t: sub.tracks[ref[1]], sub: sub, pts: g[1], at: i } : null;
+    }).filter(Boolean);
+    if (!votes.length) { host.appendChild(empty(name + " hasn’t given any points yet.")); return; }
+    var reversed = false;
+    host.appendChild(el("div", "pf-track-tools",
+      '<span class="pf-track-label">Sort by points given</span>' +
+      '<button type="button" class="pill pf-track-dir" id="pfVoteDir"></button>'));
+    var paged = pagedList(host, "block-votes", "pfVotes", "their votes");
+    function draw() {
+      var label = reversed ? "Fewest points first" : "Most points first";
+      $("pfVoteDir").innerHTML = '<span aria-hidden="true">&#8645;</span> ' + label;
+      $("pfVoteDir").setAttribute("aria-label", label + ". Reverse the order");
+      // most first is as built; fewest first keeps ties newest first
+      var shown = reversed ? votes.slice().sort(function (a, b) {
+        return a.pts - b.pts || trackWhen(b.t) - trackWhen(a.t) || a.at - b.at;
+      }) : votes;
+      paged.set(shown.map(voteCard));
+    }
+    $("pfVoteDir").addEventListener("click", function () { reversed = !reversed; draw(); });
     draw();
   }
 
@@ -2979,10 +3105,14 @@
       renderProfileSeasons(prof);
       renderProfilePrompts(prof);
       renderProfileTracks(prof);
+      // profiles.json from before 2026-11-30 has no givenTracks: no section,
+      // rather than a wrong "hasn't given any points"
+      if (profiles && profiles.givenTracks) renderProfileVotes(profiles, prof, p.name);
+      else $("block-votes").hidden = true;
       renderProfileFans(prof, p.name);
       renderProfileComments(cm, p.id);
       if (!profiles) {
-        ["block-seasons", "block-prompts", "block-tracks", "block-fans"].forEach(function (s) { $(s).hidden = true; });
+        ["block-seasons", "block-prompts", "block-tracks", "block-votes", "block-fans"].forEach(function (s) { $(s).hidden = true; });
       }
     }).catch(function (err) {
       console.error(err);

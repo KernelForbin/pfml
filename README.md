@@ -1297,7 +1297,8 @@ about 0.3), so the page shows the order and the rounds shared, not a
 percentage.
 
 **Tracks** (asked 2026-11-20) lists every track the player has submitted,
-best first, the first five until Show all. A menu sorts them by points,
+best first, the first five until Show all (which opens pages, below). A
+menu sorts them by points,
 finish (place, then points), season and round, song, artist, album or
 voters (how many gave it points, `backers`), each in its natural direction
 first (most points, best finish, newest, A to Z, most voters); the button
@@ -1310,6 +1311,32 @@ Every track made `profiles.json` about 370KB, from 76KB (measured on the
 real data 2026-11-20, 810 tracks). Gzipped, the tracks come to about 68KB,
 and moving the round details into a lookup saved only about 2KB of that,
 so they stay inline on each track.
+
+**Votes** (asked 2026-11-30), right under Tracks, lists every track the
+player gave points to, most points first, and its button flips it to
+fewest first; ties go newest first either way. Each card says how many
+they gave, who sent it, and where it finished with how many points. A
+0-point row is a comment, and a downvote (Season 1 had 35) isn't points
+given, so neither is there. `build_profiles` gives each
+player `given`, [track, points they gave] most first, and `profiles.json`
+a `givenTracks` list, each track once as [submitter, place in the
+submitter's own `tracks`], so a track ten people backed is written once:
+copying the track for each voter took the file from 390KB to 846KB on the
+real data (measured 2026-11-30), the references to 496KB. A
+`profiles.json` from before has no `givenTracks`, and the page hides Votes
+rather than say nobody's voted. Checked against the raw exports: one
+player's 685 votes with points, and the most they ever gave one track
+(3), matched `votes.csv`.
+
+**Tracks and Votes work alike** (asked 2026-11-30, `pagedList` in
+`app.js`): the top 5, and Show all opens pages of 25 to click through,
+never one long list, with page buttons (the first, the last, the current
+one and its neighbours, and arrows: 36px wide, 4px apart, so the widest,
+`‹ 1 … 13 14 15 … 28 ›`, fits one line at 375px, where 6px apart wrapped
+it), "1–25 of 685", a Per page menu (25, 50, 100 or All, only once it's
+open; a new size keeps the first track showing on screen) and Show the top
+5. A new page starts at the top of the section, and a new sort while open
+starts at the first page. All 685 at once lays out in about 80ms.
 `.pf-people` has `min-width: 0`, or a long name in the third
 list pushed the page 46px wider than a phone.
 The count of reactions their comments have had is live from Supabase,
