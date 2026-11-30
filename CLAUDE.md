@@ -342,7 +342,7 @@ where it stays). All four stages are live: 1 (the role and the page), 2
 (seasons on the site), 3 (more songs and downvotes) and 4, the extras
 (README, Commissioner extras). A stage that changes a function a live test
 covers reruns that live test too: stage 3 changed `my_submission_described`
-and its live test sat stale until stage 4. The user's calls, in order, each
+and its live test sat stale until stage 4. The user's calls, as built, each
 its own change with its own migration and rehearsal:
 
 - **Stage 2, seasons:**
@@ -351,9 +351,9 @@ its own change with its own migration and rehearsal:
   - rounds scheduled ahead;
   - Steady, Accelerated and Speedy timing (early close is automatic);
   - a Manage season page.
-  - **Every new season votes on pfml.fun**, so creating the first one is
-    when `SITE_VOTING` goes on, with the README's switch-on checklist.
-    Never Round 7 or any Season 3 round.
+  - **Every new season votes on pfml.fun**: `SITE_VOTING` went on for
+    that on 2026-10-25, with the README's switch-on checklist. Never
+    Round 7 or any Season 3 round.
 - **Stage 3:** more than one song a round, and downvotes, through
   submitting, ballots, results and the stats.
 - **Stage 4, the extras:** allowed services per round, submitter notes (no
@@ -464,7 +464,7 @@ verified" has to be both.
 
 **Project specifics**
 - Test command: `python -m unittest discover -s tests -v` (stdlib only,
-  offline, about 3 seconds). The deploy runs it too, and a failure blocks
+  offline, about 15 seconds). The deploy runs it too, and a failure blocks
   the deploy.
 - Live tests (network): `PFML_LIVE=1 python -m unittest discover -s tests
   -p test_live_spotify.py -v` whenever the album-art or playlist-stats
@@ -480,8 +480,7 @@ verified" has to be both.
   reads Spotify differently (read-only), and `-p test_live_cdn.py`
   whenever the supabase-js version or its integrity hash changes (a wrong
   hash blanks every page), and `-p test_live_round_repeats.py` whenever
-  `fp_kind()` or the round-check functions change (read-only; the only
-  place that SQL actually runs before members use it), and
+  `fp_kind()` or the round-check functions change (read-only), and
   `-p test_live_security_check.py` whenever `scripts/security_check.py`
   changes (needs `GH_TOKEN=$(gh auth token)` too, for GitHub's rate limit),
   and `-p test_live_reminders.py` whenever the reminder functions or
@@ -510,7 +509,14 @@ verified" has to be both.
   `supabase/checks/2026-11-28_secret_santa_rehearsal.sql`),
   and `-p test_live_voting.py` whenever the voting functions change
   (read-only; the full round is `supabase/checks/2026-10-25_site_voting_rehearsal.sql`,
-  which only the user can run, in the SQL Editor).
+  which only the user can run, in the SQL Editor; found 2026-11-30: that
+  script and this live test still expect the rules from before downvotes
+  and Spectators, so repair them before trusting either),
+  and `test_live_commissioner.py`, `test_live_seasons.py`,
+  `test_live_extras.py`, `test_live_note_toggle.py` and
+  `test_live_delete_round.py` whenever the functions each is named for
+  change (read-only). The rule under the list: run any `test_live_*`
+  whose functions you touched.
   Note: `python -m unittest tests.test_x` does not work here, since
   `tests/` isn't a package on the path; use `discover`.
 - Main branch: `main`. Work on a branch; don't merge or push to `main`
@@ -530,7 +536,10 @@ verified" has to be both.
   - `supabase/schema.sql`, which is applied to the live database by hand.
     A change to a table the live project already has needs a migration in
     `supabase/migrations/` as well, which the user runs in the SQL Editor:
-    Claude can't, and has no access to the live database or its keys. Code
+    Claude can't run SQL on the live database. (The secret key in `.env`
+    reaches it only through the scripts and the live tests, over the
+    API.) Try the migration and its rehearsal on the local Postgres first
+    (outside the repo; README, The live room, Checked). Code
     that depends on it waits to ship until the user confirms it's run.
     Before reading or writing the reaction column, note that the original 6
     reactions are stored by name, not as emoji, on purpose (README,
@@ -541,9 +550,10 @@ verified" has to be both.
     definer functions (README, Members only).
 - Deploys by: push to `main` -> GitHub Actions -> GitHub Pages (pages
   only). Data goes separately, by `python scripts/publish.py` to Supabase.
-  The search Edge Function (`supabase/functions/search-tracks/`) goes
-  separately too: the user redeploys it from the Supabase dashboard
-  (README, Searching), so a change to it ships only then. Say so.
+  The four Edge Functions (`supabase/functions/`: `search-tracks`,
+  `send-reminders`, `grade-guesses`, `santa`) go separately too: the user
+  redeploys one from the Supabase dashboard (README, Searching), so a
+  change to it ships only then. Say so.
 - Docs to keep current: CLAUDE.md, README.md, CHANGELOG.md, and
   `site/features.html` for anything a member can see.
 
@@ -573,8 +583,9 @@ and write down what was measured and when.
   `build.py` the same size, written in the same second, made Python reuse
   the previous break's cached bytecode, and a test that works looked like
   it let a break through.
-- Not covered by the suite: the browser JavaScript (`app.js`, `rounds.js`,
-  `auth.js`, `account.js`, the features page's switch at runtime). There's no Node here
+- Not covered by the suite: any of the browser JavaScript in `site/` (the
+  suite reads it as text; nothing runs it, or even parses it), the SQL and
+  the Edge Functions. There's no Node here
   to run it. Check those in a real browser, as below.
 
 **Verify against reality before calling it done:** rerun the full suite

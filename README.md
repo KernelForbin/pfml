@@ -11,8 +11,11 @@ turns them into JSON plus a static HTML page per season, and
 `scripts/publish.py` uploads the JSON to a private Supabase storage bucket.
 The pages themselves are static files on GitHub Pages, but they hold no
 league data: after sign-in they download it from that bucket, which only
-linked members can read. There is no Spotify API: every Spotify link is a
-plain `open.spotify.com` URL built from IDs already present in the export.
+linked members can read. The stats pages never call Spotify's API: every
+Spotify link on them is a plain `open.spotify.com` URL built from IDs
+already present in the export. (Track search, and the scripts that build
+playlists on the user's own account, do call it: Searching, and The
+league's playlists, below.)
 
 **None of the league data is in this repo.** `data/` and `site/data/` are
 git-ignored, and the deploy refuses to run if a JSON, CSV or `.env*` file
@@ -25,6 +28,9 @@ recreated; see Members only below.
 data/season1/            raw Music League export (4 CSVs)       LOCAL ONLY
 data/season2/                                                    (git-ignored)
 data/season3/            ...plus daily_doubles.json
+data/seasonN/prompters.json    who wrote each round's prompt; hand-kept
+data/seasonN/site_rounds.json  rounds voted on the site, fetched by publish.py
+data/playlist_overrides.json   matches set by hand for round_playlists.py
 data/track_art.json      album art URLs, cached by publish.py, read by build.py
 data/comment_sentiment.json   optional, written by enrich_comments.py, read
                               by build.py if present. Not required to build.
@@ -48,6 +54,15 @@ scripts/stamp_check_time.py   at deploy, puts the last clean check's time on
                               the privacy page
 scripts/stamp_build_stats.py  at deploy, puts the build stats at the bottom
                               of the features page
+scripts/stamp_assets.py       at deploy, adds ?v=<commit> to each page's own
+                              scripts and stylesheet
+scripts/round_playlists.py    builds a closed site round's Spotify and YouTube
+                              playlists; by hand, with the user's go-ahead
+scripts/league_playlists.py   adds finished rounds' tracks to the league's
+                              four Spotify playlists
+scripts/connect_accounts.py   signs those two scripts in to the user's Spotify
+                              and YouTube accounts; the tokens go in .env
+scripts/make_icons.py         draws the site's icons
 supabase/schema.sql      tables, access rules and buckets; run once
 supabase/migrations/     one-off changes to the live project, run by hand in
                          the SQL Editor (schema.sql already includes them)
@@ -57,7 +72,8 @@ supabase/setup/          one-off setup the user runs in the SQL Editor (the
                          reminders timer); secrets are filled in at the time,
                          never stored here
 supabase/functions/      Edge Functions, deployed by hand from the dashboard:
-                         search-tracks, send-reminders
+                         grade-guesses, santa, search-tracks,
+                         send-reminders
 tests/                   offline test suite (stdlib unittest, made-up data)
 site/                    everything GitHub Pages serves
   index.html             home page: round prompt, current season, vault, past seasons, playlists
@@ -65,6 +81,12 @@ site/                    everything GitHub Pages serves
   season.template.html   template build.py fills in per season
   round.html             one round, full width: every track, vote and comment
   profile.html           one player's profile (?p=<competitor id>; yours without it)
+  submit.html            submit a track to a round on the site (submit.js)
+  repeats.html           the repeat checker (repeats.js, sentiment.js)
+  commissioner.html      the Commissioner page (commissioner.js, seasons.js,
+                         now.js, santa-admin.js)
+  tt.html                the live room (tt.js)
+  round-9-prompt.html    Round 9's prompt, set as book pages
   features.html          "What this site can do", public and standalone;
                          kept current with every visible change (CLAUDE.md).
                          Opens with "New in the last 30 days": each item dated
@@ -86,13 +108,19 @@ site/                    everything GitHub Pages serves
   lounge.js              the voters' lounge on the round page: anonymous
                          chat for those who have voted (README, Voters'
                          lounge)
+  guess.js               a Spectator's guess at a hidden prompt, on the
+                         round page
+  player.js, listen.js   listening to a closed round on its own page
+  round-demo.js          the practice round at round?demo=1
+  manifest.webmanifest   the installed app's name and icons (icon-*.png,
+                         drawn by scripts/make_icons.py)
   sw.js                  the service worker: shows notifications, nothing
                          else (no caching); README, Reminders
   emoji-data.js          generated by scripts/update_emoji_data.py, committed;
                          the reaction picker's searchable emoji (round.html only)
   auth.js                the members-only gate, loaded by every page
-  account.js             the header's inbox and initials menu (My profile,
-                         Sign out), loaded by every members-only page; also
+  account.js             the header's inbox, bell and initials menu,
+                         loaded by every members-only page; also
                          the one copy of the avatar, reaction-glyph and
                          "3h ago" helpers the other pages share
   config.js              Supabase URL + publishable key (public by design)
@@ -100,17 +128,23 @@ site/                    everything GitHub Pages serves
   season2.html
   season3.html
   style.css
-  app.js                 shared by the home, career, profile, round and season pages
+  app.js                 the home, career, profile, round and season pages;
+                         every other members' page loads it for the top bar
   data/                  LOCAL ONLY (git-ignored), published to Supabase
     index.json           generated: season list + each leader
     career.json           generated: cross-season standings and highlights
     profiles.json         generated: per-player seasons, every track, fans
     lookup.json           generated: round id -> season, number, name, track
                           titles, for the inbox
+    catalog.json          generated: every track and artist played, for the
+                          repeat checker
+    vault.json            generated: past winners, for From the vault on Home
     season1.json          generated
     season2.json
     season3.json
     playlists.json       hand-maintained, see below, NOT touched by build.py
+    round_material.json  hand-maintained: each round's prompt, for Home
+                         (Rounds on Home); NOT touched by build.py
     playlist_stats.json  written by publish.py: each playlist's size
   CNAME
 ```
@@ -1254,8 +1288,9 @@ also has a card on the Home page, under Past Seasons.
 
 **Account menu.** `account.js` adds two buttons to the right of the top bar
 on every members-only page once `auth.js` lets a member in: the inbox, and
-the member's initials in a coloured circle. The initials open a menu with
-My profile and Sign out. At phone widths the corner stays on the wordmark's
+the member's initials in a coloured circle. The initials open a menu that
+began as My profile and Sign out and has grown since (What's new, the
+repeat checker, the live room, Dark mode and more). At phone widths the corner stays on the wordmark's
 row and the season tabs take the row below.
 
 `account.js` is also the one home of three helpers the other pages share,
@@ -1533,8 +1568,8 @@ artists, such as Repeat artists on season pages, and isn't fixed there.
 From Season 3 Round 7 the league can submit its real tracks on pfml.fun:
 Spotify, YouTube or SoundCloud. Voting stays in Music League, as usual;
 nobody is asked to link a site submission to their Music League entry
-(decided 2026-10-19). Voting on the site is built but switched off (Voting
-on the site, below). Stage 1 collects the tracks; stage 2 builds a Spotify
+(decided 2026-10-19). That holds for Season 3; a season set up on the site
+votes here too (Voting on the site, below, on since 2026-10-25). Stage 1 collects the tracks; stage 2 builds a Spotify
 and a YouTube playlist in one shuffled order; stage 3 adds a player on the
 page that plays the round through, across services (both below). The plan and its reasons are in the 2026-10-18
 CHANGELOG entry.
@@ -1549,7 +1584,8 @@ and submits. Each submission gets a **tag** (a letter and a digit, like
 Q7) that labels it on the list and in the playlists' gap notes. Members
 were first meant to copy it into a Music League note so voters could
 match the two, but that was dropped (2026-10-19), so the page no longer
-mentions it. One track per member per round, and the
+mentions it. One track per member per round (a season set up on the site
+can allow up to five: More songs and downvotes), and the
 same track can't go in twice. At the deadline (or when the admin closes
 it) the page shows every track, playable in place, in the round's one
 shuffle; once the playlists are built, with titles and two Play buttons,
@@ -1614,7 +1650,8 @@ so stage 2 matches tracks itself.
 
 **Database:** `supabase/migrations/2026-10-18_site_submissions.sql`, the
 same blocks as `schema.sql`. Nothing here was run against Postgres before
-it shipped (there's none on this machine); `tests/test_submissions.py`
+it shipped (there was none on this machine then; since 2026-11-25 changes
+are tried on a local Postgres first, as in The live room); `tests/test_submissions.py`
 pins the rules as text, and the page was checked in a browser against a
 stand-in that follows them.
 
@@ -3920,8 +3957,8 @@ has to be told):
 - Telling the league.
 
 **Not built yet:** the page is still titled "Submit a track" during
-voting; and the site has no submitter note, so no Daily Double request
-(Season 3 asks for it in the note) can be made in a round voted here.
+voting. (Submitter notes were built since: Commissioner extras. The site
+has no Daily Double, by the user's call.)
 (Reminders to vote were built since: README, Reminders.) Results reach the stats (Site rounds in the stats, below).
 
 ## Site rounds in the stats
@@ -4593,8 +4630,10 @@ eligible to win anything.
 vote comment with any mix of *funny, witty, angry, mean, heartfelt,
 hot_take, appreciative, storytelling, analytical*, each with a strength
 from 1 (a touch) to 3 (the whole point of the comment), plus a one-line
-rationale. It is the only thing in this repo that calls an API and it
-costs money to run. It has not been run yet (checked 2026-10-05).
+rationale. It costs money to run (the `grade-guesses` function is the
+other thing here that calls the Claude API). It has not been run yet
+(checked 2026-10-05, and again 2026-11-30: there is no
+`data/comment_sentiment.json`).
 
 **What the labels unlock** (all absent until the file exists, so the site
 looks exactly as without it): on the All-Time page, six quote cards judged
