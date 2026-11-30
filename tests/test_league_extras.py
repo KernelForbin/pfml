@@ -74,7 +74,7 @@ class TasteTwins(unittest.TestCase):
 
     def test_a_long_name_cant_push_the_lists_off_a_phone(self):
         # Measured 2026-10-24: the third list made the profile 417px wide in
-        # a 371px phone frame ("Samantha Lemansky Yarsike" + "over 46
+        # a 371px phone frame (a 25-letter name + "over 46
         # rounds"); a grid column won't shrink below its content without this
         css = re.sub(r"/\*.*?\*/", "", read("style.css"), flags=re.S)
         rule = re.search(r"\.pf-people \{([^}]*)\}", css).group(1)
@@ -231,10 +231,15 @@ class RoundMaterial(unittest.TestCase):
 
     def test_the_prompt_never_ships_in_the_repo(self):
         # the league's own text, and it can name a player: data, not page
-        for text in ("Exquisite", "Gender Bender", "Deformity"):
-            with self.subTest(text):
-                self.assertNotIn(text, read("index.html"))
-                self.assertNotIn(text, self.js)
+        # (this test once listed three real prompts' words to check for, which
+        # put them in the repo: found 2026-11-30). The page holds two empty
+        # boxes, and every word in a tile comes from the members' bucket.
+        page = read("index.html")
+        for box in ("materialCard", "nextCard"):
+            with self.subTest(box):
+                self.assertIn(f'<div id="{box}"></div>', page)
+        self.assertIn('return PFML.loadJSON("round_material.json").then(function (m) {', self.fn)
+        self.assertIn('"<h3>" + esc(r.title) + "</h3>"', self.tile)
         self.assertFalse((SITE / "round_material.json").exists())
 
 

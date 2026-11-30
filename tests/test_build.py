@@ -250,7 +250,7 @@ class Main(unittest.TestCase):
         self.assertEqual(index["seasons"][0]["activePlayers"], [{"id": "p1", "name": "Ann"}, {"id": "p2", "name": "Ben"}])
 
     def test_the_players_taking_part_are_in_alphabetical_order_whatever_the_case(self):
-        # "josh storm" is lowercase in the real export; a plain sort put him last
+        # one real name is all lowercase in the export; a plain sort put it last
         round_ = dict(SECOND_ROUND, subs=[("e", "p2"), ("f", "p1")])
         with sandbox() as root, quiet():
             make_season(root / "data" / "season1", [round_], players={"p1": "ann", "p2": "Ben", "p3": "Cat", "p4": "Dan"})

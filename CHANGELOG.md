@@ -65,7 +65,7 @@
   labelled "Round N" puts "Your giftee: <name>" (and "dry run" for one) in
   Round N's tile, above Submit on Music League. A draw for a round with no
   tile keeps a card of its own, the same line. The reveal is still its own
-  card. Round 13's prompt, "Secret Santa (from Al)", went up the same day.
+  card. Round 13's prompt went up the same day.
 - **Verified:** on a stubbed copy with the real round tiles at 375px and
   desktop, light and dark: in the Next round tile, in the Current round
   tile above Submit, a dry run, one that won't open, the reveal, labels
@@ -2357,13 +2357,13 @@
 ## 2026-10-12: Tastemaker, all-time and per season
 
 - **New All-Time award, Tastemaker:** whose biggest vote of a round most
-  often went to the round's winner, over every season. It's josh storm:
-  23 of the 44 rounds he voted in (52%). Ten rounds voted to qualify, as
+  often went to the round's winner, over every season. The leader has
+  23 of the 44 rounds they voted in (52%). Ten rounds voted to qualify, as
   for the Career Score; without a minimum, 3 of 4 rounds (75%) would top
   it. At the same rate, more rounds wins.
 - **The season award of the same thing is called Tastemaker too** (it was
-  Best read on the room), with the same wording: Season 1 Dianna Hank, 9
-  of 16 rounds (56%); Season 2 josh storm, 14 of 20 (70%). A season's
+  Best read on the room), with the same wording: Season 1's has 9
+  of 16 rounds (56%); Season 2's, 14 of 20 (70%). A season's
   needs 5 rounds voted, so Season 3's appears after Round 5. One tile
   draws both.
 - League Highlights is five tiles now, so its last row holds one.
@@ -2377,7 +2377,7 @@
 - **A third list beside strongest and coldest: who gives someone's songs
   far more than they get back.** Each pair once, from the side giving more:
   Gives a round · Gets back · Gap (the gap drops on a phone, like Rounds).
-  Season 3 is led by Memo → Rick D, 3.3 a round with 0.3 back. Full width
+  Season 3's leading pair gives 3.3 a round with 0.3 back. Full width
   under the other two on a desktop; stacked on a phone.
 - The gap is the difference of the two figures as shown, so every row adds
   up. The first browser check caught Season 2 reading "1.1 | 0.4 | 0.8":
@@ -2392,7 +2392,7 @@
 
 - **Taste reads in points now, not "1.97×".** Members didn't follow the
   ratio, even with the note. The number is the points a voter gives
-  someone's songs each round, on average: "Memo gives Rick D's songs 3.3
+  someone's songs each round, on average: "Ann gives Ben's songs 3.3
   points a round (an even split is 1.0)". Every voter spends the same
   points a round across nearly the same songs, so this compares fairly as
   it stands; an even split comes out near 1 in every season.
@@ -2422,8 +2422,8 @@
   2,070px wide, about six screens, with one column visible at a time.
 - **The league's five strongest and five coldest pairings**, on every
   screen: side by side on a desktop, stacked on a phone.
-- **No blank rows**: players with no pair to show yet (Clavenna Vision
-  hasn't played; Scott Menke needs one more round) are named under the
+- **No blank rows**: players with no pair to show yet (one who hasn't
+  played; one who needs one more round) are named under the
   section instead of filling a row and a column with dots.
 - Picking players in Standings works as before: one shows their lists,
   several show a grid of just them, which fits a phone.

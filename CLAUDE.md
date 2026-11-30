@@ -75,8 +75,10 @@ the keyboard, so it has to run without a click anywhere. Measured
    session expired: `list_connected_browsers`, then `select_browser` on
    the other, before telling the user anything is wrong (it happened
    2026-09-23).
-2. The league is `https://app.musicleague.com/l/<league id>/` (Season 3:
-   `7cc28873ea734191a181253aa87b887d`). Clicking ⋯ → Export Data did
+2. The league is `https://app.musicleague.com/l/<league id>/`. The
+   address is league data, so it isn't written here (the repo is
+   public): read it from `submitLink` in the local-only
+   `site/data/round_material.json`. Clicking ⋯ → Export Data did
    nothing measurable; navigating the tab straight to `<league>/-/data`
    starts the download.
 3. Chrome may hold the file as an unnamed `.tmp` in the user's Downloads,

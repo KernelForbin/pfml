@@ -1656,12 +1656,11 @@ user's calls:
 - **The 20 are the players taking part:** `activePlayers` in `index.json`,
   everyone with a track in the current season's latest finished round
   (`build.active_players`). That was exactly the 20 the user named
-  (Round 6's players; Clavenna Vision sat it out). Anyone who submits from
+  (Round 6's players; one sat it out). Anyone who submits from
   outside the list still shows, as "(and 1 more)". A new export updates the
   list; `index.json` needs a publish for a change to reach the site.
 - **Players who haven't joined the site are marked "not joined yet"**,
-  since they can't submit there. On 2026-10-23 that was Asa, Dustin James,
-  Jacob Diskin and Scott Menke.
+  since they can't submit there. On 2026-10-23 that was four of the 20.
 - **Everyone submits on the site from now on**, as well as in Music League,
   so pending really means pending. Round 7's prompt only asked YouTube
   picks to come here; the user is telling the league.
