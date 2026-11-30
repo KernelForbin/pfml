@@ -1974,13 +1974,14 @@ main[data-tab="more"] [data-panel]:not([data-panel="more"]) { display: none; }
   background: var(--card); overflow-wrap: anywhere; font-size: 0.92rem; }
 .cn-log small { color: var(--muted); font-size: 0.8rem; }
 .cn-log .cn-log-empty { color: var(--muted); }
-/* Secret Santa: the admin's draws (santa-admin.js), and a revealed loop on Home (app.js renderSanta) */
+/* Secret Santa: the admin's draws (santa-admin.js), and on Home (app.js renderSanta) your giftee, in the round's tile, and a revealed loop */
 .cn-santa { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; }
 .cn-santa > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; padding: 10px 0; border-top: 1px solid var(--border-soft); }
 .cn-santa small { color: var(--muted); }
 .cn-santa-dry { padding: 1px 8px; border-radius: 999px; background: var(--wash); color: var(--magenta-text); font-size: 0.78rem; font-weight: 600; }
 .cn-santa-out { width: auto; max-width: 100%; padding: 6px 10px; font-size: 0.88rem; }
-.santa-gift { margin-top: 8px; }
+.santa-giftee { margin: 12px 0 0; overflow-wrap: anywhere; }
+.announce-card .santa-giftee { margin: 0; }
 .santa-loop { margin: 6px 0 0; padding-left: 1.4em; display: grid; gap: 4px; }
 .cn-invites { margin: 6px 0 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 8px; }
 .cn-invites > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; }

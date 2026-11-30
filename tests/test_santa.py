@@ -118,8 +118,9 @@ class TheDatabase(unittest.TestCase):
                 self.assertIn(function(LATEST, name), self.sql)
         self.assertIn('in visible, pre-voting comments, simply say "A gift for ____." ` +\n        `No more context needed.', FN)
         self.assertNotIn("hidden until after voting", FN.lower())
+        # Home doesn't repeat it (2026-11-30): the round's prompt says so
         card = js_body(read(SITE / "app.js"), "function renderSanta() {")
-        self.assertIn("in visible, pre-voting comments, ' +\n                \"simply say &ldquo;A gift for ____.&rdquo; No more context needed.", card)
+        self.assertNotIn("A gift for", card)
         self.assertNotIn("hidden until after voting", card.lower())
 
     def test_the_notes_open_with_the_drawing(self):
@@ -148,7 +149,6 @@ class TheDatabase(unittest.TestCase):
         for text in (save, take, FN, js_body(read(SITE / "app.js"), "function renderSanta() {")):
             self.assertNotIn("your secret santa for ' ||", text.lower())
             self.assertNotIn("your secret santa for ${", text.lower())
-        self.assertIn("Secret Santa Drawing &middot; ' + esc(d.label)", js_body(read(SITE / "app.js"), "function renderSanta() {"))
 
     def test_an_email_address_comes_back_as_text(self):
         # Supabase's auth.users.email is varchar(255): returned where text was
@@ -246,6 +246,26 @@ class ThePages(unittest.TestCase):
         self.assertLess(draw.index("PFML.api.santaStatus()"), draw.index('PFML.api.santa("mine")'))
         self.assertIn('return \'<a href="profile?p=\' + encodeURIComponent(id) + \'">\' + esc(names[id] || "A member") + "</a>";', draw)
         self.assertIn("esc(d.label)", draw)
+
+    def test_your_giftee_goes_in_the_rounds_tile(self):
+        # asked 2026-11-30: inside the round's tile, not a card of its own,
+        # and only who it is, linked: the prompt says the rest
+        draw = js_body(self.app, "function renderSanta() {")
+        self.assertIn("homeTilesReady\n      ]).then(function (res) {", draw)
+        self.assertIn(r"var n = /^Round (\d+)$/i.exec(String(d.label).trim());", draw)
+        self.assertIn("""document.querySelector('.material-card[data-round="' + Number(n[1]) + '"]')""", draw)
+        self.assertIn('tile.insertBefore(el("div", null, giftLine(d)).firstChild, tile.querySelector(".material-links"));', draw)
+        self.assertIn('"Your giftee: <b>" + who(d.giftee) + "</b>"', draw)
+        for gone in ("Find one you think", "Only you can see this", "Your gift note"):
+            with self.subTest(gone):
+                self.assertNotIn(gone, draw)
+        # each tile says which round it is, and the line waits for the tiles
+        self.assertIn("""'<article class="material-card" data-round="' + n + '">'""",
+                      js_body(self.app, "function roundTile(season, n, r, submit) {"))
+        home = js_body(self.app, "function initHome() {")
+        self.assertIn("homeTilesDone(renderHomeRounds(index));", home)
+        self.assertIn("homeTilesDone();   // no tiles", home)
+        self.assertIn('return PFML.loadJSON("round_material.json")', js_body(self.app, "function renderHomeRounds(index) {"))
 
     def test_the_inbox_takes_notes_from_the_site(self):
         account = read(SITE / "account.js")

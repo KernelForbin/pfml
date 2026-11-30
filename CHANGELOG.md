@@ -1,5 +1,22 @@
 # Changelog
 
+## 2026-11-30 (follow-up 2): Your giftee in the round's tile
+
+- **Asked:** put the draw on Home inside the round's tile, not a card of
+  its own, and say only who was assigned, linked to them, since the round's
+  prompt already says the rest. The email and inbox stay as they are.
+- **Changed:** Home's round tiles say which round they are, and a draw
+  labelled "Round N" puts "Your giftee: <name>" (and "dry run" for one) in
+  Round N's tile, above Submit on Music League. A draw for a round with no
+  tile keeps a card of its own, the same line. The reveal is still its own
+  card. Round 13's prompt, "Secret Santa (from Al)", went up the same day.
+- **Verified:** on a stubbed copy with the real round tiles at 375px and
+  desktop, light and dark: in the Next round tile, in the Current round
+  tile above Submit, a dry run, one that won't open, the reveal, labels
+  with no tile, nothing to show, and the inbox's `#santa` link scrolling
+  to the tile; no sideways scroll, contrast at least 4.96:1 in dark. The
+  new test was break-checked; the suite passes.
+
 ## 2026-11-30 (follow-up): Secret Santa, told as a drawing
 
 - **Asked:** "Your Secret Santa" reads as the person giving to you, but

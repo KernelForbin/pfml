@@ -515,6 +515,11 @@
   // for, which only the santa Edge Function can unseal, and once the admin
   // reveals a draw after voting, who had whom, for 14 days. Nothing for a
   // member with nothing to see, or before the database has it.
+  //
+  // Your giftee goes inside the round's own tile (asked 2026-11-30), as one
+  // line: the round's prompt already says what to do, so nothing else is
+  // repeated. A draw is the tile's when its label is "Round N" and Round N
+  // has a tile; any other draw keeps a card of its own above, the same line.
   function renderSanta() {
     var box = $("santa");
     if (!box || typeof PFML.api.santaStatus !== "function") return;
@@ -525,34 +530,45 @@
       return Promise.all([
         open.length ? PFML.api.santa("mine") : { draws: [] },
         Promise.all(revealed.map(function (s) { return PFML.api.santa("reveal", { draw: s.draw_id }); })),
-        PFML.api.people()
+        PFML.api.people(),
+        homeTilesReady
       ]).then(function (res) {
         var names = {};
         Object.keys(res[2] || {}).forEach(function (u) { names[res[2][u].competitorId] = res[2][u].name; });
         function who(id) {
           return '<a href="profile?p=' + encodeURIComponent(id) + '">' + esc(names[id] || "A member") + "</a>";
         }
-        var html = (res[0].draws || []).filter(function (d) { return !d.revealed_at; }).map(function (d) {
-          return '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa Drawing &middot; ' + esc(d.label) +
-              (d.dry_run ? " &middot; dry run" : "") + "</p>" +
-            '<p class="announce-body">' + (d.giftee
-              ? "You&rsquo;re picking a song for <b>" + who(d.giftee) + "</b>. Find one you think they&rsquo;d love, and submit it to " + esc(d.label) + "." +
-                '</p><p class="announce-body santa-gift"><b>Your gift note:</b> in visible, pre-voting comments, ' +
-                "simply say &ldquo;A gift for ____.&rdquo; No more context needed."
-              : "Your assignment couldn&rsquo;t be opened. Tell the admin.") + "</p>" +
-            '<p class="announce-who">' + (d.dry_run ? "A dry run: only you can see this, and it&rsquo;ll be thrown away."
-              : "Only you can see this. Who had whom is revealed after voting.") + "</p></article>";
-        }).join("") + (res[1] || []).map(function (r, i) {
+        function giftLine(d) {
+          return '<p class="santa-giftee">' + (d.giftee
+            ? "Your giftee: <b>" + who(d.giftee) + "</b>" + (d.dry_run ? ' <span class="cn-santa-dry">dry run</span>' : "")
+            : "Your giftee couldn&rsquo;t be opened. Tell the admin.") + "</p>";
+        }
+        var html = "", inTile = null;
+        (res[0].draws || []).filter(function (d) { return !d.revealed_at; }).forEach(function (d) {
+          var n = /^Round (\d+)$/i.exec(String(d.label).trim());
+          var tile = n && document.querySelector('.material-card[data-round="' + Number(n[1]) + '"]');
+          if (tile) {
+            tile.insertBefore(el("div", null, giftLine(d)).firstChild, tile.querySelector(".material-links"));
+            inTile = inTile || tile;
+          } else {
+            html += '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa &middot; ' + esc(d.label) + "</p>" +
+              giftLine(d) + "</article>";
+          }
+        });
+        html += (res[1] || []).map(function (r, i) {
           return '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa, revealed &middot; ' + esc(revealed[i].label) + "</p>" +
             '<ol class="santa-loop">' + r.pairs.map(function (p) {
               return "<li>" + who(p.giver) + ' <span aria-hidden="true">&rarr;</span><span class="cm-sr"> picked for </span> ' + who(p.giftee) + "</li>";
             }).join("") + "</ol></article>";
         }).join("");
-        if (!html) return;
-        box.innerHTML = html;
-        box.hidden = false;
-        // the inbox note links here; the card comes after the page's own jump
-        if (location.hash === "#santa") box.scrollIntoView({ block: "start", behavior: "instant" });
+        if (html) {
+          box.innerHTML = html;
+          box.hidden = false;
+        }
+        // the inbox note links here; it all comes after the page's own jump
+        if (location.hash === "#santa" && (html || inTile)) {
+          (html ? box : inTile).scrollIntoView({ block: "start", behavior: "instant" });
+        }
       });
     }).catch(function (err) { console.error(err); });
   }
@@ -722,12 +738,16 @@
   // The league's own page on Music League, where the round takes its songs; nothing else.
   var MATERIAL_SUBMIT = /^https:\/\/app\.musicleague\.com\/l\/[0-9a-f]{32}\/$/;
   var RESULTS_FOR_MS = 24 * 60 * 60 * 1000;
+  // Settles once the round tiles are drawn (or there are none), so the
+  // Secret Santa line knows whether its round has a tile to go in.
+  var homeTilesDone;
+  var homeTilesReady = new Promise(function (resolve) { homeTilesDone = resolve; });
 
   function renderHomeRounds(index) {
     var season = (index.seasons || []).filter(function (s) { return s.key === index.currentSeason; })[0];
     if (!season) return;
     renderResultsTile(season);
-    PFML.loadJSON("round_material.json").then(function (m) {
+    return PFML.loadJSON("round_material.json").then(function (m) {
       if (!m || m.season !== season.key) return;   // another season's prompts: none apply
       var prompts = {};
       (m.rounds || []).forEach(function (r) { if (r && r.title && r.text) prompts[r.round] = r; });
@@ -750,7 +770,7 @@
 
   function roundTile(season, n, r, submit) {
     var link = r && MATERIAL_LINK.test(r.link || "") ? r.link : null;
-    return '<article class="material-card">' +
+    return '<article class="material-card" data-round="' + n + '">' +
       '<p class="material-kicker">' + esc(season.label) + " &middot; Round " + n + "</p>" +
       (r
         ? "<h3>" + esc(r.title) + "</h3>" +
@@ -843,7 +863,7 @@
     renderVault();
     PFML.loadJSON("index.json").then(function (index) {
       renderNav(index, null);
-      renderHomeRounds(index);
+      homeTilesDone(renderHomeRounds(index));
       var current = index.seasons.filter(function (s) { return s.key === index.currentSeason; })[0];
       if (current) {
         setBlock("nowCard", nowCard(current));
@@ -862,6 +882,7 @@
         PFML.loadJSON("playlist_stats.json").catch(function () { return null; })
       ]);
     }).then(function (res) { renderPlaylists(res[0], res[1]); }).catch(function (err) {
+      homeTilesDone();   // no tiles: a Secret Santa line takes a card of its own
       console.error(err);
       setBlock("seasonCards", empty("Couldn't load season data."));
     });

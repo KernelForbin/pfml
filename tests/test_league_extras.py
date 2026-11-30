@@ -154,7 +154,7 @@ class RoundMaterial(unittest.TestCase):
         self.results = body(self.js, "function renderResultsTile(season) {")
 
     def test_home_draws_them_with_the_seasons_and_hides_without_the_file(self):
-        self.assertIn("renderHomeRounds(index);", body(self.js, "function initHome() {"))
+        self.assertIn("homeTilesDone(renderHomeRounds(index));", body(self.js, "function initHome() {"))
         self.assertIn('PFML.loadJSON("round_material.json")', self.fn)
         self.assertIn('$("block-material").hidden = false;', self.fn)
         self.assertIn('$("block-next").hidden = false;', self.fn)

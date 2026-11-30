@@ -3108,10 +3108,16 @@ for pasting into Supabase, never printed or written down. So:
   Its core (the loop, sealing and unsealing) is plain JavaScript between
   two marked lines, so the same code runs in a browser: there's no Deno
   here.
-- Home (`app.js` `renderSanta`, the `#santa` section): "You're picking a
-  song for …", linking to their profile; a dry run says so; after the
-  reveal, the whole loop for 14 days. It asks the Edge Function only when
-  `santa_status` says there's something to unseal.
+- Home (`app.js` `renderSanta`): "Your giftee: …", linking to their
+  profile, inside the round's own tile (asked 2026-11-30), with nothing
+  else, since the round's prompt says what to do; a dry run says so. A
+  draw labelled "Round N" goes in Round N's tile (`data-round` on each
+  tile, and `homeTilesReady` so it waits for them); a draw with any other
+  label, or whose round has no tile, keeps a card of its own in the
+  `#santa` section, the same line. After the reveal, the whole loop for 14
+  days, in that section. The inbox note links to `#santa`, which scrolls to
+  the tile or the card. It asks the Edge Function only when `santa_status`
+  says there's something to unseal.
 - The inbox (`account.js`) takes `my_messages()` beside reactions and
   replies; a note links only to a page of the site.
 - The Commissioner page, People tab, the admin only (`santa-admin.js`):
