@@ -14,3 +14,8 @@ site/data/
 # too (".env - Copy", ".env.local"...); only the template is tracked.
 .env*
 !.env.example
+
+# Claude Code's local files: worktrees, a preview launch.json, local
+# settings. Nothing in it is tracked; un-ignore a file here on purpose if
+# one ever should be.
+.claude/
