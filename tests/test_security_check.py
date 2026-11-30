@@ -153,6 +153,17 @@ class WhatTheSiteRuns(unittest.TestCase):
                 with self.subTest(line[:20]):
                     self.assertRegex(line, r"^GHSA(-[0-9a-z]{4}){3}  \d{4}-\d\d-\d\d  \S.{10,}")
 
+    def test_no_advisory_is_waved_off_as_realtime_the_site_doesnt_use(self):
+        # Two were, on 2026-10-24, and stayed that way for five days after
+        # the live room began using Realtime (found 2026-11-30). A reason
+        # that rests on not using a service has to go when the service is used.
+        uses_realtime = any(".channel(" in p.read_text(encoding="utf-8")
+                            for p in (ROOT / "site").glob("*.js") if p.name != "emoji-data.js")
+        self.assertTrue(uses_realtime, "the site no longer uses Realtime: this test can go")
+        for line in read_root("scripts/security_reviewed.txt").splitlines():
+            if not line.startswith("#"):
+                self.assertNotRegex(line, r"(?i)(never|doesn't|does not|no longer) uses? Realtime", line[:20])
+
 
 class VersionRanges(unittest.TestCase):
     def test_the_forms_advisories_use(self):

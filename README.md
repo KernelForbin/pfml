@@ -368,6 +368,23 @@ October 30, 2026, 16:54 UTC". A first fetch right after still showed
 2026-10-25: a copy from before the redeploy, so check the page more than
 once before calling a stamp stale.
 
+**A stale reason, 2026-10-24 to 2026-11-30.** Two Realtime advisories were
+listed in `security_reviewed.txt` with "The site never uses Realtime."
+That was true until 2026-11-25, when the live room began listening to
+`room_state` through it, and nothing asked for them to be judged again: a
+listed advisory is never looked at twice. Both were judged again on
+2026-11-30. One needs a tenant id someone chose and exposes only private
+channels, which PFML doesn't have. The other does reach the room, as a
+nuisance: anyone holding the publishable key could forge a change event or
+a close on its channel. The page never reads an event's contents, only
+asks the database again, so nothing false can be shown; the worst is extra
+reads, or a page that falls back to its 20-second timer. That holds only
+while the room ignores the payload, so keep it that way. A test now
+refuses "never uses Realtime" as a reason while any page opens a channel.
+Not covered: Realtime reports no version the check can read, so the live
+version isn't compared with any advisory's range, as Storage's and Auth's
+are.
+
 ### Build stats
 
 The features page ends with "How it's built" (asked 2026-10-25): built with
