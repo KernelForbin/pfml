@@ -297,11 +297,17 @@ the "only after voting closes" rule. README, Site rounds in the stats.
 
 App notifications are built and set up (README, Reminders): the function
 is deployed with its secrets, and the five-minute timer runs as `pg_cron`
-job 1. Email is built but on hold. The user's calls (2026-10-25):
+job 1. Reminder email is built and deliberately off. The user's calls
+(2026-10-25):
 
 - **Now:** new round, playlist ready.
 - **With voting:** halfway, 5h, 2h, 1h, only to players who haven't voted.
-- **Email:** later, once they set up Resend and the DNS.
+- **Email:** off until the user says otherwise. Resend and the DNS are set
+  up (2026-11-28, for Secret Santa), so nothing technical holds it back:
+  one secret, `REMINDERS_FROM`, would start emailing every member at the
+  next five-minute run. **Never add it** (Secret Santa, below). Switching
+  reminder email on needs the user's go-ahead, an on-switch for members
+  and the privacy page, in the same change.
 - **The bell** (2026-10-25): notifications live in a bell beside the inbox,
   not the initials menu, with a switch per kind. Replies and reactions on
   a member's own comments notify too (`inbox_claim`).

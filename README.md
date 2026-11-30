@@ -3961,9 +3961,11 @@ repeat checker links a SoundCloud pick to SoundCloud.
 ## Reminders
 
 Reminders reach members on their phones (built and set up 2026-10-25; the
-setup steps below were all done that day). Email is built too but dormant:
-the user put it on hold, and it needs a Resend account and DNS records for
-pfml.fun first. The user's calls that day:
+setup steps below were all done that day). Email is built too but off, on
+purpose: the user put it on hold. Resend and its DNS records have been set
+up since 2026-11-28 (Secret Santa), so the only thing between the league
+and reminder emails is one secret, `REMINDERS_FROM`, which must not be
+added (Secret Santa, Email). The user's calls that day:
 
 | Reminder | Who | When |
 | --- | --- | --- |
@@ -4077,8 +4079,11 @@ and `set_notification_choice`; only the secret key calls
 
 **Email, when it's switched on:**
 
-- **Secrets:** `RESEND_API_KEY` and `REMINDERS_FROM` are added to the
-  function. Without them it never asks for email at all.
+- **Secrets:** the function asks for email only when it finds both
+  `RESEND_API_KEY` and `REMINDERS_FROM`. `RESEND_API_KEY` has been there
+  since 2026-11-28, for Secret Santa, so adding `REMINDERS_FROM` alone
+  starts reminder email for every member (`email_on` defaults to true).
+  Don't add it before the two things below exist.
 - **Each email:** carries a signed unsubscribe link and a
   `List-Unsubscribe` header.
 - **Pages:** the menu gets an email switch (`set_email_reminders` is ready
