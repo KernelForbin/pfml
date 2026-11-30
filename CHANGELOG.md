@@ -1,5 +1,40 @@
 # Changelog
 
+## 2026-11-30 (follow-up 6): things the review found untrue, made true
+
+- **Asked:** a product and code review of the whole site (kept local, not
+  in the repo), then its first set of fixes: the ones that need no
+  migration and make something false true. Each is its own commit, so any
+  one can be undone on its own.
+- **The privacy page** said "PFML doesn't send email" seven lines below the
+  sentence saying Secret Santa emails go through Resend. It now says the
+  Secret Santa email is the only one. Also made true: where round
+  playlists open from, the Secret Santa notice in the list of
+  notifications, what's shared with outside services, and two things the
+  browser keeps (the live room's volume, an unsaved ballot).
+- **Reminder email** was described in CLAUDE.md and the README as waiting
+  on Resend and DNS, which were set up on 2026-11-28. Both now say it's
+  off by the user's choice, and that one secret would turn it on.
+- **The security check's reviewed list** dismissed two Realtime advisories
+  with "the site never uses Realtime", untrue since the live room. Both
+  were read and judged again (README, Security check).
+- **Player names, a round title and the league's address** were in tracked
+  files. They're out of the files; they stay in git history until the
+  repo is recreated.
+- **Running the tests** no longer reads `.env`: one live test file did, at
+  import, without being asked.
+- **The README and CLAUDE.md** had about twenty statements the code
+  contradicts (a file tree missing 25 files, voting "switched off", and so
+  on). Corrected.
+- **Verified:** three new tests (the privacy page can't deny email while a
+  function sends it; no live test file reads `.env` unasked; no advisory is
+  waved off as Realtime while a page opens a channel), each seen failing
+  on the old state; tracked files re-checked against the real player list
+  (0 lines); the suite passes (1,176). Nothing here changes what a page
+  does, so nothing was checked in a browser. Not done from the review's
+  first chunk: the stale header comment in `send-reminders` (changing that
+  file means a redeploy) and an explicit on-switch for reminder email.
+
 ## 2026-11-30 (follow-up 5): Secret Santa's emails in one batch, and Email again
 
 - **Found:** only 10 of Round 13's 19 draw emails arrived. Resend's logs
