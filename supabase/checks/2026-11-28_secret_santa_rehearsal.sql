@@ -92,9 +92,9 @@ begin
   n := public.santa_save('rehearsal-dry', 'Rehearsal Dry', true, a, pairs);
   if n <> 4 then raise exception 'Rehearsal FAILED: the dry run saved % pairs', n; end if;
   execute 'reset role';
-  if (select count(*) from public.member_messages where body like 'Your Secret Santa for Rehearsal Dry %') <> 1
-     or not exists (select 1 from public.member_messages where user_id = a and body like 'Your Secret Santa for Rehearsal Dry %')
-     or (select count(*) from public.site_push_notices where kind = 'santa' and pushed_at is null and body like 'Your Secret Santa for Rehearsal Dry %') <> 1
+  if (select count(*) from public.member_messages where body like 'Names have been drawn for Rehearsal Dry.%') <> 1
+     or not exists (select 1 from public.member_messages where user_id = a and body like 'Names have been drawn for Rehearsal Dry.%')
+     or (select count(*) from public.site_push_notices where kind = 'santa' and pushed_at is null and body like 'Names have been drawn for Rehearsal Dry.%') <> 1
      or (select count(*) from public.santa_emails('rehearsal-dry')) <> 1 then
     raise exception 'Rehearsal FAILED: the dry run told someone besides the admin';
   end if;
@@ -120,9 +120,9 @@ begin
   -- 5. A real draw (A, B, C, D; not E) tells everyone in it, and nobody else.
   n := public.santa_save('rehearsal-real', 'Rehearsal Real', false, a, pairs);
   execute 'reset role';
-  if (select count(distinct user_id) from public.member_messages where body like 'Your Secret Santa for Rehearsal Real %') <> 4
-     or exists (select 1 from public.member_messages where user_id = e and body like 'Your Secret Santa for Rehearsal Real %')
-     or (select count(*) from public.site_push_notices where kind = 'santa' and pushed_at is null and body like 'Your Secret Santa for Rehearsal Real %') <> 4
+  if (select count(distinct user_id) from public.member_messages where body like 'Names have been drawn for Rehearsal Real.%') <> 4
+     or exists (select 1 from public.member_messages where user_id = e and body like 'Names have been drawn for Rehearsal Real.%')
+     or (select count(*) from public.site_push_notices where kind = 'santa' and pushed_at is null and body like 'Names have been drawn for Rehearsal Real.%') <> 4
      or (select count(*) from public.santa_emails('rehearsal-real')) <> (select count(*) from auth.users u where u.id in (a, b, c, d) and u.email is not null) then
     raise exception 'Rehearsal FAILED: the real draw didn''t tell exactly its four';
   end if;
@@ -153,12 +153,12 @@ begin
   checks := checks + 1;
 
   -- 8. Inbox notes: each member reads only their own.
-  if exists (select 1 from public.my_messages() where body like 'Your Secret Santa for Rehearsal %') then
+  if exists (select 1 from public.my_messages() where body like 'Names have been drawn for Rehearsal %') then
     raise exception 'Rehearsal FAILED: E read someone else''s note';
   end if;
   perform set_config('request.jwt.claim.sub', b::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
-  if (select count(*) from public.my_messages() where body like 'Your Secret Santa for Rehearsal %') <> 1 then
+  if (select count(*) from public.my_messages() where body like 'Names have been drawn for Rehearsal %') <> 1 then
     raise exception 'Rehearsal FAILED: B''s inbox note is missing, or more than one';
   end if;
   checks := checks + 1;
@@ -206,7 +206,7 @@ begin
      or exists (select 1 from public.santa_pairs where draw_id = 'rehearsal-real' and giver = c)
      or (select box from public.santa_pairs where draw_id = 'rehearsal-real' and giver = b) <> 'QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJC'
      or (select count(*) from public.santa_pairs where draw_id = 'rehearsal-real') <> 3
-     or not exists (select 1 from public.member_messages where user_id = b and body like 'Your Secret Santa for Rehearsal Real has changed.%') then
+     or not exists (select 1 from public.member_messages where user_id = b and body like 'There''s been a change to the Secret Santa drawing for Rehearsal Real.%') then
     raise exception 'Rehearsal FAILED: taking C out came out wrong';
   end if;
   checks := checks + 1;
@@ -215,7 +215,7 @@ begin
   execute 'set local role service_role';
   select * into r from public.santa_take_out('rehearsal-dry', a, d, c, fake);
   execute 'reset role';
-  if r.email is not null or exists (select 1 from public.member_messages where user_id = c and body like 'Your Secret Santa for Rehearsal Dry %') then
+  if r.email is not null or exists (select 1 from public.member_messages where user_id = c and body like '%Rehearsal Dry.%') then
     raise exception 'Rehearsal FAILED: a dry run''s take-out told a member';
   end if;
   checks := checks + 1;
@@ -248,12 +248,17 @@ begin
   -- 13. Throwing a draw away takes its pairs and its inbox notes with it.
   perform set_config('request.jwt.claim.sub', a::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  insert into public.member_messages (user_id, kind, body, link)
+  values (a, 'santa', 'There''s been a change to the Secret Santa drawing for Rehearsal Dry. See who you''re picking a song for now on PFML.', './#santa'),
+         (a, 'santa', 'Your Secret Santa for Rehearsal Dry is ready. (As notes opened before 2026-11-30.)', './#santa');
   execute 'set local role authenticated';
   perform public.santa_wipe('rehearsal-dry');
   execute 'reset role';
   if exists (select 1 from public.santa_pairs where draw_id = 'rehearsal-dry')
-     or exists (select 1 from public.member_messages where body like 'Your Secret Santa for Rehearsal Dry %')
-     or not exists (select 1 from public.santa_pairs where draw_id = 'rehearsal-real') then
+     or exists (select 1 from public.member_messages where body like '%Rehearsal Dry%')
+     or not exists (select 1 from public.santa_pairs where draw_id = 'rehearsal-real')
+     or not exists (select 1 from public.member_messages where body like 'Names have been drawn for Rehearsal Real.%')
+     or not exists (select 1 from public.member_messages where body like 'There''s been a change to the Secret Santa drawing for Rehearsal Real.%') then
     raise exception 'Rehearsal FAILED: throwing the dry run away came out wrong';
   end if;
   checks := checks + 1;

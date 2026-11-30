@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-30 (follow-up): Secret Santa, told as a drawing
+
+- **Asked:** "Your Secret Santa" reads as the person giving to you, but
+  the reader is the one drawing. The email's subject is now "Secret Santa
+  Drawing for PFML Round 13" and its first line "Names have been drawn for
+  Round 13.", the rest as it was; the inbox note, the push and Home's card
+  heading likewise.
+- **Changed:** `santa_save`, `santa_take_out` and `santa_wipe` (which
+  finds a draw's notes by how they open, now the new openings and the
+  old), by `2026-11-30_secret_santa_drawing_wording.sql`; the `santa` Edge
+  Function's email, to redeploy; Home's card.
+- **Verified:** on the local Postgres, the rehearsal (14 checks held, now
+  also throwing away a change note and an old-style note, and keeping the
+  other draw's), fresh and with the migration on top; 6 SQL breaks caught;
+  the new test caught 6 of 6 breaks in a scratch clone; the suite passes.
+
 ## 2026-11-30: Secret Santa, "A gift for ____." before voting
 
 - **Asked:** for Round 13, tell people to say who their track is for in the

@@ -7360,7 +7360,7 @@ begin
                  and not exists (select 1 from public.members m where m.user_id = s.giver)) then
     raise exception 'Every giver has to be a member, once.';
   end if;
-  note := 'Your Secret Santa for ' || btrim(p_label) || ' is ready. See who you''re picking a song for on PFML.'
+  note := 'Names have been drawn for ' || btrim(p_label) || '. See who you''re picking a song for on PFML.'
           || ' In visible, pre-voting comments, simply say "A gift for ____." No more context needed.'
           || case when p_dry then ' (A dry run: nobody else was told.)' else '' end;
   insert into public.member_messages (user_id, kind, body, link)
@@ -7431,7 +7431,7 @@ begin
   if not found then raise exception 'Nobody was giving to them.'; end if;
   tell := not d.dry_run or p_giver = d.drawn_by;
   if tell then
-    note := 'Your Secret Santa for ' || d.label || ' has changed. See who you''re picking a song for now on PFML.'
+    note := 'There''s been a change to the Secret Santa drawing for ' || d.label || '. See who you''re picking a song for now on PFML.'
             || ' In visible, pre-voting comments, simply say "A gift for ____." No more context needed.';
     insert into public.member_messages (user_id, kind, body, link) values (p_giver, 'santa', note, './#santa');
     perform public.site_notify(p_giver, 'santa', 'PFML', note);
@@ -7482,7 +7482,8 @@ end;
 $$;
 
 -- Throws a draw away (a dry run, or one to make again), and the inbox notes
--- it left.
+-- it left: found by how santa_save and santa_take_out open them, and by how
+-- they opened them before 2026-11-30 ("Your Secret Santa for ...").
 create or replace function public.santa_wipe(p_draw text)
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -7491,8 +7492,12 @@ begin
   if not public.is_admin() then raise exception 'Only the admin can throw a draw away.'; end if;
   delete from public.santa_draws where id = p_draw returning label into l;
   if not found then raise exception 'That draw is gone.'; end if;
-  delete from public.member_messages
-   where kind = 'santa' and left(body, char_length('Your Secret Santa for ' || l || ' ')) = 'Your Secret Santa for ' || l || ' ';
+  delete from public.member_messages m
+   where m.kind = 'santa'
+     and exists (select 1 from unnest(array['Names have been drawn for ' || l || '. ',
+                                            'There''s been a change to the Secret Santa drawing for ' || l || '. ',
+                                            'Your Secret Santa for ' || l || ' ']) p
+                  where left(m.body, char_length(p)) = p);
 end;
 $$;
 

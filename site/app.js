@@ -533,7 +533,7 @@
           return '<a href="profile?p=' + encodeURIComponent(id) + '">' + esc(names[id] || "A member") + "</a>";
         }
         var html = (res[0].draws || []).filter(function (d) { return !d.revealed_at; }).map(function (d) {
-          return '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa &middot; ' + esc(d.label) +
+          return '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa Drawing &middot; ' + esc(d.label) +
               (d.dry_run ? " &middot; dry run" : "") + "</p>" +
             '<p class="announce-body">' + (d.giftee
               ? "You&rsquo;re picking a song for <b>" + who(d.giftee) + "</b>. Find one you think they&rsquo;d love, and submit it to " + esc(d.label) + "." +

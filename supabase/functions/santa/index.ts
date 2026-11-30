@@ -173,7 +173,7 @@ async function unseal(key, draw, giver, box) {
 async function sendEmail(to: string, label: string, dry: boolean, changed: boolean): Promise<boolean> {
   const key = Deno.env.get("RESEND_API_KEY"), from = Deno.env.get("EMAIL_FROM");
   if (!key || !from) return false;
-  const what = changed ? `Your Secret Santa for ${label} has changed.` : `Your Secret Santa for ${label} is ready.`;
+  const what = changed ? `There's been a change to the Secret Santa drawing for ${label}.` : `Names have been drawn for ${label}.`;
   const dryNote = dry ? "\n\nThis is a dry run: nobody else was told." : "";
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
@@ -181,7 +181,7 @@ async function sendEmail(to: string, label: string, dry: boolean, changed: boole
     body: JSON.stringify({
       from,
       to: [to],
-      subject: changed ? `Your Secret Santa for ${label} has changed` : `Your Secret Santa for ${label}`,
+      subject: changed ? `Secret Santa Drawing for PFML ${label}, changed` : `Secret Santa Drawing for PFML ${label}`,
       text: `${what} Sign in to PFML to see who you're picking a song for, and keep it to yourself.\n\n` +
         `When you submit your track, in visible, pre-voting comments, simply say "A gift for ____." ` +
         `No more context needed.\n\n${SITE}${dryNote}`,

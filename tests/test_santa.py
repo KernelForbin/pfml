@@ -22,8 +22,9 @@ SITE = ROOT / "site"
 MIG = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa.sql")
 REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-28_secret_santa_rehearsal.sql")
 FN = read(ROOT / "supabase" / "functions" / "santa" / "index.ts")
-# the newest follow-up for santa_save and santa_take_out, as the live database has them
-GIFT_COMMENT = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_gift_comment.sql")
+# the newest follow-up for santa_save, santa_take_out and santa_wipe, as the
+# live database has them
+LATEST = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_drawing_wording.sql")
 TABLES = ("santa_draws", "santa_pairs", "member_messages")
 # only the Edge Function, with the secret key, calls these
 FUNCTION_ONLY = (("santa_members", "text[]"), ("santa_save", "text, text, boolean, uuid, jsonb"), ("santa_emails", "text"),
@@ -114,12 +115,40 @@ class TheDatabase(unittest.TestCase):
                 self.assertNotIn("hidden until after voting", note.lower())
         for name in ("santa_save", "santa_take_out"):
             with self.subTest("follow-up " + name):
-                self.assertIn(function(GIFT_COMMENT, name), self.sql)
+                self.assertIn(function(LATEST, name), self.sql)
         self.assertIn('in visible, pre-voting comments, simply say "A gift for ____." ` +\n        `No more context needed.', FN)
         self.assertNotIn("hidden until after voting", FN.lower())
         card = js_body(read(SITE / "app.js"), "function renderSanta() {")
         self.assertIn("in visible, pre-voting comments, ' +\n                \"simply say &ldquo;A gift for ____.&rdquo; No more context needed.", card)
         self.assertNotIn("hidden until after voting", card.lower())
+
+    def test_the_notes_open_with_the_drawing(self):
+        # the user's call (2026-11-30): the reader is the one giving, so not
+        # "Your Secret Santa for ...", which reads as the one giving to them
+        save = function(self.sql, "santa_save").split("note :=", 1)[1]
+        take = function(self.sql, "santa_take_out").split("note :=", 1)[1]
+        self.assertTrue(save.startswith(" 'Names have been drawn for ' || btrim(p_label) || '. "))
+        self.assertTrue(take.startswith(" 'There''s been a change to the Secret Santa drawing for ' || d.label || '. "))
+        for name in ("santa_save", "santa_take_out", "santa_wipe"):
+            with self.subTest("follow-up " + name):
+                self.assertIn(function(LATEST, name), self.sql)
+        # the wipe finds a draw's notes by those openings, and the old one
+        wipe = function(self.sql, "santa_wipe")
+        for opening in ("'Names have been drawn for ' || l || '. '",
+                        "'There''s been a change to the Secret Santa drawing for ' || l || '. '",
+                        "'Your Secret Santa for ' || l || ' '"):
+            with self.subTest(opening):
+                self.assertIn(opening, wipe)
+        self.assertIn("where left(m.body, char_length(p)) = p", wipe)
+        # the email: the subject and first line asked for
+        mail = FN.split("async function sendEmail(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("subject: changed ? `Secret Santa Drawing for PFML ${label}, changed` : `Secret Santa Drawing for PFML ${label}`,", mail)
+        self.assertIn("`There's been a change to the Secret Santa drawing for ${label}.` : `Names have been drawn for ${label}.`", mail)
+        self.assertIn("text: `${what} Sign in to PFML to see who you're picking a song for, and keep it to yourself.", mail)
+        for text in (save, take, FN, js_body(read(SITE / "app.js"), "function renderSanta() {")):
+            self.assertNotIn("your secret santa for ' ||", text.lower())
+            self.assertNotIn("your secret santa for ${", text.lower())
+        self.assertIn("Secret Santa Drawing &middot; ' + esc(d.label)", js_body(read(SITE / "app.js"), "function renderSanta() {"))
 
     def test_an_email_address_comes_back_as_text(self):
         # Supabase's auth.users.email is varchar(255): returned where text was
@@ -128,9 +157,9 @@ class TheDatabase(unittest.TestCase):
         self.assertIn("(select u.email::text from auth.users u where u.id = p_giver)", function(self.sql, "santa_take_out"))
         fix = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa_email_type.sql")
         self.assertIn(function(fix, "santa_emails"), self.sql)
-        # santa_take_out was replaced since, by the gift comment, keeping the cast
+        # santa_take_out was replaced since, keeping the cast
         self.assertIn("(select u.email::text from auth.users u where u.id = p_giver)", function(fix, "santa_take_out"))
-        self.assertIn(function(GIFT_COMMENT, "santa_take_out"), self.sql)
+        self.assertIn(function(LATEST, "santa_take_out"), self.sql)
 
     def test_its_push_is_a_kind_the_notices_take(self):
         self.assertIn("check (kind in ('nudge_submit', 'nudge_vote', 'sitout', 'rotation', 'santa'));", MIG)

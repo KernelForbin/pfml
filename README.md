@@ -3050,6 +3050,15 @@ reveals who had whom after voting. The user's calls that day:
   it. The user's first wording also said a missing comment could be found
   on pfml.fun once the playlist was out; the site can't show that (it gets
   a Music League round only once voting is over), so it was dropped.
+- **Told as a drawing** (2026-11-30): the reader is the one giving, so
+  nothing opens "Your Secret Santa for ...", which reads as the one giving
+  to them. The email's subject is "Secret Santa Drawing for PFML Round 13"
+  and its first line "Names have been drawn for Round 13."; the inbox note
+  and push open the same way; Home's card is headed "Secret Santa Drawing
+  · Round 13". After a take-out: "There's been a change to the Secret
+  Santa drawing for Round 13." `santa_wipe` finds a draw's inbox notes by
+  those openings (and the old one, for notes sent before), so a change to
+  how a note opens changes it too.
 - **A dry run first** that tells only the admin, then thrown away, then the
   real draw.
 - **Revealed after voting**, by the admin.
@@ -3091,7 +3100,8 @@ for pasting into Supabase, never printed or written down. So:
   Follow-ups for the live database, each run after the first:
   `2026-11-28_secret_santa_email_type.sql` and
   `2026-11-28_secret_santa_gift_note.sql`, then
-  `2026-11-30_secret_santa_gift_comment.sql`.
+  `2026-11-30_secret_santa_gift_comment.sql`, then
+  `2026-11-30_secret_santa_drawing_wording.sql`.
 - `supabase/functions/santa/index.ts`: `draw` (admin), `mine`, `reveal`,
   `takeout` (admin). Members only (it asks `is_member()` with the
   caller's own sign-in), the admin's actions checked with `is_admin()`.
