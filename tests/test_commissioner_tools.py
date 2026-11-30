@@ -277,7 +277,8 @@ class TheFeaturesPage(unittest.TestCase):
         box = self.page.split('id="whatsNew"', 1)[1].split("</aside>", 1)[0]
         theirs = re.findall(r'<li data-shipped="(\d{4}-\d\d-\d\d)">.*?<b>For commissioners:', box)
         self.assertGreaterEqual(len(theirs), 3)
-        self.assertEqual(set(theirs), {"2026-11-25"})
+        # the tools (2026-11-25), and each round's own rules (2026-11-28)
+        self.assertEqual(set(theirs), {"2026-11-25", "2026-11-28"})
 
 
 class MembersSeeIt(unittest.TestCase):
