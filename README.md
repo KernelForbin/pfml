@@ -3118,19 +3118,21 @@ for pasting into Supabase, never printed or written down. So:
   `schema.sql`): `santa_draws`, `santa_pairs`, `member_messages` (notes in
   a member's inbox from the site itself), and the functions. The ones the
   Edge Function calls with the secret key (`santa_members`, `santa_save`,
-  `santa_emails`, `santa_box`, `santa_boxes`, `santa_take_out`) are
+  `santa_emails`, `santa_emails_for`, `santa_box`, `santa_boxes`,
+  `santa_take_out`) are
   granted to `service_role` only; the pages call `santa_status`,
   `santa_draws_list`, `santa_reveal`, `santa_wipe` and `my_messages`.
   Its push is a `site_push_notices` kind, `santa`, so `send-reminders`
   needed no change. Rehearsal:
-  `supabase/checks/2026-11-28_secret_santa_rehearsal.sql` (14 checks).
+  `supabase/checks/2026-11-28_secret_santa_rehearsal.sql` (15 checks).
   Follow-ups for the live database, each run after the first:
   `2026-11-28_secret_santa_email_type.sql` and
   `2026-11-28_secret_santa_gift_note.sql`, then
   `2026-11-30_secret_santa_gift_comment.sql`, then
-  `2026-11-30_secret_santa_drawing_wording.sql`.
+  `2026-11-30_secret_santa_drawing_wording.sql`, then
+  `2026-11-30_secret_santa_email_again.sql`.
 - `supabase/functions/santa/index.ts`: `draw` (admin), `mine`, `reveal`,
-  `takeout` (admin). Members only (it asks `is_member()` with the
+  `takeout` (admin), `email` (admin, Email again, below). Members only (it asks `is_member()` with the
   caller's own sign-in), the admin's actions checked with `is_admin()`.
   Its core (the loop, sealing and unsealing) is plain JavaScript between
   two marked lines, so the same code runs in a browser: there's no Deno
@@ -3150,7 +3152,30 @@ for pasting into Supabase, never printed or written down. So:
 - The Commissioner page, People tab, the admin only (`santa-admin.js`):
   Draw (which round it's for; who's in: everyone who played a round, from
   the season's data; Dry run, on by default), and for each draw Reveal,
-  Take someone out, Throw away. Each asks in the page first.
+  Take someone out, Throw away, and Email again. Each asks in the page
+  first.
+
+**Email in one batch, and Email again** (2026-11-30). Round 13's real draw
+emailed its 19 players one request at a time, and Resend refused 9 with
+429: its default limit is 10 requests a second (its docs, read
+2026-11-30), and exactly the first 10 went. The inbox note, the push and
+Home weren't affected. Now `sendEmails` sends a draw's emails through
+Resend's batch call (`POST /emails/batch`, up to 100 a request, one email
+per address so nobody sees anyone else's), a 429 waits as long as
+`retry-after` says (at most 5 seconds) and tries twice more, and nothing
+else tries again, so a refused batch is the only thing ever resent and
+nobody gets two. Run in a browser against a fake Resend, the same code:
+19 went in one request; a 429 then a success sent all 19 once, a second
+apart; three 429s gave up; a 500 didn't retry; 250 went as 100, 100 and
+50.
+
+**Email again** is for a draw whose emails didn't all go: the admin ticks
+who missed theirs (from Resend's own list of what it delivered), and only
+those players get the same email again. The user's call: they pick, so
+nobody gets two. Nobody is ticked to start, it asks first with the
+number, the ticks clear once it's sent, and `santa_emails_for` gives the
+function only the picked players who give in that draw, while it isn't
+revealed, and for a dry run only the admin.
 
 **Taking someone out:** whoever had them takes their giftee, sealed afresh,
 and is told it changed (inbox, push, email; for a dry run only if that's
@@ -3172,7 +3197,7 @@ with its own switch and the privacy page.
 in `schema.sql` and every Edge Function as a stranger, so code mustn't go
 out before they exist):
 
-1. Run the migration, then the rehearsal ("14 checks held").
+1. Run the migration, then the rehearsal ("15 checks held").
 2. `SANTA_KEY`: generated with OpenSSL straight onto the clipboard, pasted
    into Edge Functions → Secrets. Changing it later means no box opens:
    draw again.

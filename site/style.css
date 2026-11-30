@@ -2001,6 +2001,9 @@ main[data-tab="more"] [data-panel]:not([data-panel="more"]) { display: none; }
 .cn-santa small { color: var(--muted); }
 .cn-santa-dry { padding: 1px 8px; border-radius: 999px; background: var(--wash); color: var(--magenta-text); font-size: 0.78rem; font-weight: 600; }
 .cn-santa-out { width: auto; max-width: 100%; padding: 6px 10px; font-size: 0.88rem; }
+/* Email again: its own row under the draw, the full width */
+.cn-santa-again { flex-basis: 100%; }
+.cn-santa-again .sub-actions { margin-top: 8px; }
 .santa-giftee { margin: 12px 0 0; overflow-wrap: anywhere; }
 .announce-card .santa-giftee { margin: 0; }
 .santa-loop { margin: 6px 0 0; padding-left: 1.4em; display: grid; gap: 4px; }

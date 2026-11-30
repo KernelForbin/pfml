@@ -66,6 +66,19 @@
     renderDraws();
   }
 
+  // Email again (asked 2026-11-30, after Resend refused 9 of Round 13's 19
+  // emails): the admin ticks who didn't get theirs, from Resend's own list,
+  // and only they're emailed. Nobody is ticked to start, and it asks first,
+  // so nobody gets two by accident.
+  function againPicker(names) {
+    return '<details class="cm-people-pick cn-santa-again"><summary>Email again&hellip;</summary>' +
+      '<p class="block-note">Tick only who didn&rsquo;t get the email: they get it once more, and nobody else does.</p>' +
+      '<div class="cm-checks">' + names.map(function (p) {
+        return '<label class="cm-check"><input type="checkbox" name="again" value="' + esc(p.competitorId) + '"><span>' + esc(p.name) + "</span></label>";
+      }).join("") + "</div>" +
+      '<div class="sub-actions"><button type="button" class="sub-btn sub-btn-small" data-act="email">Email the ones ticked</button></div></details>';
+  }
+
   function renderDraws() {
     api().santaDraws().then(function (draws) {
       var names = Object.keys(state.people).map(function (u) { return state.people[u]; })
@@ -79,7 +92,7 @@
               '<select class="sub-input cn-santa-out" aria-label="Take someone out of ' + esc(d.label) + '"><option value="">Take someone out&hellip;</option>' +
                 names.map(function (p) { return '<option value="' + esc(p.competitorId) + '">' + esc(p.name) + "</option>"; }).join("") + "</select>") +
             '<button type="button" class="sub-btn sub-btn-quiet sub-btn-small" data-act="wipe">Throw away</button>' +
-          "</span></li>";
+          "</span>" + (d.revealed_at ? "" : againPicker(names)) + "</li>";
       }).join("");
     }).catch(function (err) { say(errText(err)); });
   }
@@ -126,6 +139,7 @@
     }
     if (!b || ev.type !== "click") return;
     var act = b.getAttribute("data-act");
+    if (act === "email") { emailAgain(li, b, id, label); return; }
     var text = act === "reveal"
       ? "Reveal " + label + "? Every member can then see who had whom, for two weeks."
       : "Throw " + label + " away? Its pairs and its inbox notes go, and can’t come back.";
@@ -136,6 +150,26 @@
         say(act === "reveal" ? label + " is revealed." : label + " is gone.", true);
         renderDraws();
       }).catch(function (err) { b.disabled = false; say(errText(err)); });
+    });
+  }
+
+  function emailAgain(li, b, id, label) {
+    var ticked = Array.prototype.filter.call(li.querySelectorAll('input[name="again"]'), function (x) { return x.checked; });
+    if (!ticked.length) { say("Tick who to email first."); return; }
+    var n = ticked.length;
+    ask(b, "Email " + n + " " + (n === 1 ? "player" : "players") + " again about " + label + "? Only the " +
+      (n === 1 ? "one" : n) + " ticked " + (n === 1 ? "gets it" : "get it") + ".", n === 1 ? "Email them" : "Email these " + n).then(function (yes) {
+      if (!yes) return;
+      b.disabled = true;
+      say("");
+      api().santa("email", { draw: id, players: ticked.map(function (x) { return x.value; }) }).then(function (res) {
+        // unticked at once, so a second tap can't send them another
+        ticked.forEach(function (x) { x.checked = false; });
+        var off = res.picked - res.asked;
+        say("Emailed " + res.emailed + " of " + res.asked + "." +
+          (off ? " " + off + " ticked " + (off === 1 ? "isn’t" : "aren’t") + " in " + label + ", so " + (off === 1 ? "wasn’t" : "weren’t") + " emailed." : ""),
+          res.emailed === res.asked);
+      }).catch(function (err) { say(errText(err)); }).then(function () { b.disabled = false; });
     });
   }
 

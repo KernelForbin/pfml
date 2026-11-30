@@ -21,6 +21,9 @@
 //   "reveal"   any member: who had whom in a draw the admin has revealed.
 //   "takeout"  the admin. {draw, player}: whoever had them takes their
 //              giftee, sealed afresh, and is told it changed.
+//   "email"    the admin. {draw, players}: the draw's email again, to those
+//              players only, for ones that didn't arrive. {emailed, asked,
+//              picked}.
 // It never logs a pair, never puts a name in an email or a push, and never
 // answers with anyone's giftee but the caller's own until a draw is
 // revealed.
@@ -170,25 +173,45 @@ async function unseal(key, draw, giver, box) {
 
 // The email: that it's ready, and where to look. Never the name: Resend
 // keeps a copy of every email it sends, which its account holder can read.
-async function sendEmail(to: string, label: string, dry: boolean, changed: boolean): Promise<boolean> {
-  const key = Deno.env.get("RESEND_API_KEY"), from = Deno.env.get("EMAIL_FROM");
-  if (!key || !from) return false;
+function email(from: string, to: string, label: string, dry: boolean, changed: boolean) {
   const what = changed ? `There's been a change to the Secret Santa drawing for ${label}.` : `Names have been drawn for ${label}.`;
   const dryNote = dry ? "\n\nThis is a dry run: nobody else was told." : "";
-  const res = await fetch("https://api.resend.com/emails", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
-    body: JSON.stringify({
-      from,
-      to: [to],
-      subject: changed ? `Secret Santa Drawing for PFML ${label}, changed` : `Secret Santa Drawing for PFML ${label}`,
-      text: `${what} Sign in to PFML to see who you're picking a song for, and keep it to yourself.\n\n` +
-        `When you submit your track, in visible, pre-voting comments, simply say "A gift for ____." ` +
-        `No more context needed.\n\n${SITE}${dryNote}`,
-    }),
-  });
-  if (!res.ok) console.error(`email: ${res.status}`);
-  return res.ok;
+  return {
+    from,
+    to: [to],
+    subject: changed ? `Secret Santa Drawing for PFML ${label}, changed` : `Secret Santa Drawing for PFML ${label}`,
+    text: `${what} Sign in to PFML to see who you're picking a song for, and keep it to yourself.\n\n` +
+      `When you submit your track, in visible, pre-voting comments, simply say "A gift for ____." ` +
+      `No more context needed.\n\n${SITE}${dryNote}`,
+  };
+}
+
+// Sends one email to each address, in as few requests as Resend takes
+// (its batch call, up to 100 a request), not one request each: one at a
+// time, Round 13's draw went past Resend's 10 requests a second and 9 of
+// 19 were refused with 429 (2026-11-30). A 429 waits as long as Resend
+// says (retry-after, at most 5 seconds) and tries twice more; a batch is
+// one request, so it's all sent or none. Answers how many went.
+async function sendEmails(to: string[], label: string, dry: boolean, changed: boolean): Promise<number> {
+  const key = Deno.env.get("RESEND_API_KEY"), from = Deno.env.get("EMAIL_FROM");
+  if (!key || !from) return 0;
+  let sent = 0;
+  for (let i = 0; i < to.length; i += 100) {
+    const batch = to.slice(i, i + 100).map((t) => email(from, t, label, dry, changed));
+    for (let tries = 1; ; tries++) {
+      const res = await fetch("https://api.resend.com/emails/batch", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+        body: JSON.stringify(batch),
+      });
+      if (res.ok) { sent += batch.length; break; }
+      console.error(`email: ${res.status}`);
+      if (res.status !== 429 || tries >= 3) break;
+      const wait = Math.min(5, Math.max(1, Number(res.headers.get("retry-after")) || 1));
+      await new Promise((r) => setTimeout(r, wait * 1000));
+    }
+  }
+  return sent;
 }
 
 function isIds(list: unknown): list is string[] {
@@ -214,9 +237,24 @@ async function draw(body: any, me: string, key: CryptoKey) {
   }
   const n = await rpc("santa_save", { p_draw: id, p_label: label, p_dry: dry, p_by: me, p_pairs: pairs });
   const emails: { email: string }[] = await rpc("santa_emails", { p_draw: id });
-  let emailed = 0;
-  for (const e of emails) if (await sendEmail(e.email, label, dry, false)) emailed++;
+  const emailed = await sendEmails(emails.map((e) => e.email), label, dry, false);
   return { players: n, emailed, asked: emails.length };
+}
+
+// The admin, after a draw whose emails didn't all go: the same email again,
+// to the players the admin picks and nobody else (the user's call: they pick
+// who missed theirs, so nobody gets two), if they give in that draw, it
+// isn't revealed, and for a dry run only the admin's own. Answers how many.
+async function emailAgain(body: any) {
+  const id = String(body?.draw ?? ""), players = body?.players;
+  if (!isIds(players) || players.length < 1 || players.length > 100 || new Set(players).size !== players.length) {
+    throw new Refused("Pick 1 to 100 players to email.");
+  }
+  const rows: { email: string; label: string; dry_run: boolean }[] =
+    await rpc("santa_emails_for", { p_draw: id, p_players: players });
+  if (!rows.length) throw new Refused("None of them can be emailed for that draw: they aren't in it, or it's been revealed.");
+  const emailed = await sendEmails(rows.map((r) => r.email), rows[0].label, rows[0].dry_run, false);
+  return { emailed, asked: rows.length, picked: players.length };
 }
 
 async function mine(me: string, key: CryptoKey) {
@@ -267,7 +305,7 @@ async function takeOut(body: any, me: string, key: CryptoKey) {
   const told: { email: string | null; label: string; dry_run: boolean }[] = await rpc("santa_take_out",
     { p_draw: id, p_by: me, p_gone: goneRow.giver, p_giver: before.giver, p_box: box });
   const t = told[0];
-  const emailed = t && t.email ? await sendEmail(t.email, t.label, t.dry_run, true) : false;
+  const emailed = t && t.email ? (await sendEmails([t.email], t.label, t.dry_run, true)) === 1 : false;
   return { players: boxes.length - 1, emailed };
 }
 
@@ -289,8 +327,9 @@ Deno.serve(async (req: Request) => {
     const key = await sealingKey(Deno.env.get("SANTA_KEY"));
     if (action === "mine") return reply(await mine(me, key), 200, origin);
     if (action === "reveal") return reply(await reveal(body, authorization!, key), 200, origin);
-    if (action === "draw" || action === "takeout") {
+    if (action === "draw" || action === "takeout" || action === "email") {
       if ((await asCaller("is_admin", authorization!)) !== true) return reply({ error: "the admin only" }, 403, origin);
+      if (action === "email") return reply(await emailAgain(body), 200, origin);
       return reply(action === "draw" ? await draw(body, me, key) : await takeOut(body, me, key), 200, origin);
     }
     return reply({ error: "unknown action" }, 400, origin);

@@ -1,5 +1,29 @@
 # Changelog
 
+## 2026-11-30 (follow-up 5): Secret Santa's emails in one batch, and Email again
+
+- **Found:** only 10 of Round 13's 19 draw emails arrived. Resend's logs
+  showed 429 for the other 9: the function sent one request per email, and
+  Resend allows 10 a second. Everyone still had the inbox note, the push
+  and their giftee on Home.
+- **Asked:** send them all at once from now on, and let the admin email
+  again only the players they pick, so nobody gets two; send nothing now.
+- **Changed:** the `santa` function sends a draw's emails through Resend's
+  batch call, waiting and trying again only on a 429, and has a new admin
+  action, `email`, behind the People tab's Email again (nobody ticked to
+  start, asks first, clears the ticks once sent). A new
+  `santa_emails_for` gives it only the picked players in that draw, before
+  its reveal, and for a dry run only the admin
+  (`2026-11-30_secret_santa_email_again.sql`).
+- **Verified:** on the local Postgres, the Secret Santa rehearsal (now 15
+  checks), fresh and with the migration on top, and 4 breaks of the new
+  function caught; the sending code run in a browser against a fake Resend
+  (one request for 19; a 429 retried once; three 429s gave up; a 500 not
+  retried; 250 as 100, 100, 50); the People tab on a stubbed copy at
+  375px with real clicks (nothing ticked sends nothing; two ticked, asked,
+  sent only those two, unticked after); new tests break-checked; the suite
+  passes. Nothing was emailed.
+
 ## 2026-11-30 (follow-up 4): Secret Santa in What's new
 
 - **The real draw is live** (the user, 2026-11-30), so the features page's

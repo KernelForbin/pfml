@@ -5,7 +5,7 @@
 -- always ends in an error, on purpose, because an error rolls everything
 -- back:
 --
---   "Rehearsal passed: 14 checks held. Nothing was kept."  every rule held
+--   "Rehearsal passed: 15 checks held. Nothing was kept."  every rule held
 --   "Rehearsal FAILED: ..."                               says which didn't
 --
 -- It plays the admin (A) and the first four members who are neither admin
@@ -27,6 +27,8 @@ declare
   n int;
   r record;
   checks int := 0;
+  em_a text;   -- compared, never shown
+  em_b text;
 begin
   select user_id, competitor_id into a, ca from public.members where role = 'admin' order by created_at limit 1;
   select user_id, competitor_id into b, cb from public.members where role = 'member' order by created_at, user_id limit 1;
@@ -220,7 +222,36 @@ begin
   end if;
   checks := checks + 1;
 
-  -- 12. Revealed, a draw shows to every member (E too) for 14 days, and
+  -- 12. Emailing again: the addresses of the picked players who give in the
+  --     draw (A and B; not C, taken out; not E, never in it), the dry run's
+  --     only its admin's, and none for a signed-in caller, the admin
+  --     included. Compared, never shown.
+  select u.email::text into em_a from auth.users u where u.id = a;
+  select u.email::text into em_b from auth.users u where u.id = b;
+  execute 'set local role service_role';
+  if (select count(*) from public.santa_emails_for('rehearsal-real', array[ca, cb, cc, ce])) <> 2
+     or exists (select 1 from public.santa_emails_for('rehearsal-real', array[ca, cb, cc, ce]) x
+                 where x.email not in (em_a, em_b)
+                    or x.label <> 'Rehearsal Real' or x.dry_run)
+     or exists (select 1 from public.santa_emails_for('rehearsal-real', array[cc, ce]))
+     or (select count(*) from public.santa_emails_for('rehearsal-dry', array[ca, cb])) <> 1
+     or exists (select 1 from public.santa_emails_for('rehearsal-dry', array[ca, cb]) x
+                 where x.email <> em_a or not x.dry_run) then
+    raise exception 'Rehearsal FAILED: emailing again found the wrong people';
+  end if;
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub', a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  begin
+    perform public.santa_emails_for('rehearsal-real', array[ca]);
+    raise exception 'Rehearsal FAILED: the admin read addresses without the function';
+  exception when insufficient_privilege then null;
+  end;
+  execute 'reset role';
+  checks := checks + 1;
+
+  -- 13. Revealed, a draw shows to every member (E too) for 14 days, and
   --     can't change any more; a dry run's reveal still only to its admin.
   perform set_config('request.jwt.claim.sub', a::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
@@ -242,10 +273,13 @@ begin
     if sqlerrm like 'Rehearsal FAILED%' then raise; end if;
     if sqlerrm <> 'That draw has been revealed.' then raise exception 'Rehearsal FAILED: got "%"', sqlerrm; end if;
   end;
+  if exists (select 1 from public.santa_emails_for('rehearsal-real', array[ca, cb])) then
+    raise exception 'Rehearsal FAILED: a revealed draw still emails';
+  end if;
   execute 'reset role';
   checks := checks + 1;
 
-  -- 13. Throwing a draw away takes its pairs and its inbox notes with it.
+  -- 14. Throwing a draw away takes its pairs and its inbox notes with it.
   perform set_config('request.jwt.claim.sub', a::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
   insert into public.member_messages (user_id, kind, body, link)
@@ -263,7 +297,7 @@ begin
   end if;
   checks := checks + 1;
 
-  -- 14. A stranger calls nothing.
+  -- 15. A stranger calls nothing.
   execute 'set local role anon';
   begin
     perform public.santa_status();

@@ -28,6 +28,7 @@ LATEST = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_drawin
 TABLES = ("santa_draws", "santa_pairs", "member_messages")
 # only the Edge Function, with the secret key, calls these
 FUNCTION_ONLY = (("santa_members", "text[]"), ("santa_save", "text, text, boolean, uuid, jsonb"), ("santa_emails", "text"),
+                 ("santa_emails_for", "text, text[]"),
                  ("santa_box", "uuid"), ("santa_boxes", "text"), ("santa_take_out", "text, uuid, uuid, uuid, text"))
 PAGE_FUNCTIONS = (("santa_status", ""), ("santa_draws_list", ""), ("santa_reveal", "text"), ("santa_wipe", "text"), ("my_messages", ""))
 
@@ -116,7 +117,7 @@ class TheDatabase(unittest.TestCase):
         for name in ("santa_save", "santa_take_out"):
             with self.subTest("follow-up " + name):
                 self.assertIn(function(LATEST, name), self.sql)
-        self.assertIn('in visible, pre-voting comments, simply say "A gift for ____." ` +\n        `No more context needed.', FN)
+        self.assertIn('in visible, pre-voting comments, simply say "A gift for ____." ` +\n      `No more context needed.', FN)
         self.assertNotIn("hidden until after voting", FN.lower())
         # Home doesn't repeat it (2026-11-30): the round's prompt says so
         card = js_body(read(SITE / "app.js"), "function renderSanta() {")
@@ -142,13 +143,23 @@ class TheDatabase(unittest.TestCase):
                 self.assertIn(opening, wipe)
         self.assertIn("where left(m.body, char_length(p)) = p", wipe)
         # the email: the subject and first line asked for
-        mail = FN.split("async function sendEmail(", 1)[1].split("\n}\n", 1)[0]
+        mail = FN.split("\nfunction email(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("subject: changed ? `Secret Santa Drawing for PFML ${label}, changed` : `Secret Santa Drawing for PFML ${label}`,", mail)
         self.assertIn("`There's been a change to the Secret Santa drawing for ${label}.` : `Names have been drawn for ${label}.`", mail)
         self.assertIn("text: `${what} Sign in to PFML to see who you're picking a song for, and keep it to yourself.", mail)
         for text in (save, take, FN, js_body(read(SITE / "app.js"), "function renderSanta() {")):
             self.assertNotIn("your secret santa for ' ||", text.lower())
             self.assertNotIn("your secret santa for ${", text.lower())
+
+    def test_emailing_again_reads_only_the_picked_in_a_draw_not_revealed(self):
+        fn = function(self.sql, "santa_emails_for")
+        self.assertIn("where d.id = p_draw and d.revealed_at is null and m.competitor_id = any (p_players)", fn)
+        self.assertIn("and (not d.dry_run or s.giver = d.drawn_by) and u.email is not null;", fn)
+        self.assertIn("select u.email::text, d.label, d.dry_run from public.santa_draws d", fn)
+        fix = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_email_again.sql")
+        self.assertIn(function(fix, "santa_emails_for"), self.sql)
+        self.assertIn("revoke all on function public.santa_emails_for(text, text[]) from public, anon, authenticated;", fix)
+        self.assertIn("grant execute on function public.santa_emails_for(text, text[]) to service_role;", fix)
 
     def test_an_email_address_comes_back_as_text(self):
         # Supabase's auth.users.email is varchar(255): returned where text was
@@ -166,7 +177,7 @@ class TheDatabase(unittest.TestCase):
 
     def test_the_rehearsal_counts_its_checks(self):
         n = REHEARSAL.count("checks := checks + 1;")
-        self.assertEqual(n, 14)
+        self.assertEqual(n, 15)
         self.assertIn(f'"Rehearsal passed: {n} checks held. Nothing was kept."', REHEARSAL)
         # it never shows an address, even failing
         self.assertNotRegex(REHEARSAL, r"raise exception '[^']*%[^;]*email")
@@ -222,9 +233,34 @@ class TheFunction(unittest.TestCase):
         # every log line, each saying only what went wrong
         self.assertEqual(sorted(re.findall(r"console\.\w+\(([^;]*)\);", FN)),
                          sorted(["\"a box wouldn't open\"", "`email: ${res.status}`", "String(e instanceof Error ? e.message : e)"]))
-        email = FN.split("async function sendEmail(", 1)[1].split("\n}\n", 1)[0]
-        self.assertTrue(email.startswith("to: string, label: string, dry: boolean, changed: boolean)"))
+        email = FN.split("\nfunction email(", 1)[1].split("\n}\n", 1)[0]
+        self.assertTrue(email.startswith("from: string, to: string, label: string, dry: boolean, changed: boolean)"))
         self.assertNotRegex(email, r"giftee|competitor|names?\b")
+
+    def test_a_draws_emails_go_in_one_batch(self):
+        # one request each went past Resend's 10 a second: 9 of Round 13's 19
+        # were refused with 429 (2026-11-30)
+        send = FN.split("async function sendEmails(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('await fetch("https://api.resend.com/emails/batch", {', send)
+        self.assertIn("for (let i = 0; i < to.length; i += 100) {", send)
+        self.assertIn("const batch = to.slice(i, i + 100).map((t) => email(from, t, label, dry, changed));", send)
+        self.assertIn("body: JSON.stringify(batch),", send)
+        # only a 429 tries again (it was refused, so nobody gets two), 3 tries at most
+        self.assertIn("if (res.status !== 429 || tries >= 3) break;", send)
+        self.assertNotIn('api.resend.com/emails"', FN)   # no one-at-a-time sends left
+        draw = FN.split("async function draw(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn("const emailed = await sendEmails(emails.map((e) => e.email), label, dry, false);", draw)
+
+    def test_email_again_only_the_admins_picks(self):
+        # asked 2026-11-30: the admin ticks who missed theirs; nobody gets two
+        again = FN.split("async function emailAgain(", 1)[1].split("\n}\n", 1)[0]
+        self.assertIn('await rpc("santa_emails_for", { p_draw: id, p_players: players });', again)
+        self.assertIn("players.length < 1 || players.length > 100 || new Set(players).size !== players.length", again)
+        self.assertIn("await sendEmails(rows.map((r) => r.email), rows[0].label, rows[0].dry_run, false);", again)
+        serve = FN.split("Deno.serve(", 1)[1]
+        self.assertIn('if (action === "draw" || action === "takeout" || action === "email") {\n'
+                      '      if ((await asCaller("is_admin", authorization!)) !== true) return reply({ error: "the admin only" }, 403, origin);\n'
+                      '      if (action === "email") return reply(await emailAgain(body), 200, origin);', serve)
 
     def test_its_email_comes_from_the_shared_sender_not_the_reminders(self):
         # REMINDERS_FROM would switch every member's reminder emails on
@@ -286,6 +322,19 @@ class ThePages(unittest.TestCase):
         draw = js_body(admin, "function onDraw(ev) {")
         self.assertLess(draw.index("ask(b, dry"), draw.index('api().santa("draw"'))
         self.assertIn('api().santa("draw", { draw: id, label: label, players: players, dry: dry })', draw)
+
+    def test_email_again_starts_with_nobody_ticked_and_asks(self):
+        admin = read(SITE / "santa-admin.js")
+        picker = js_body(admin, "function againPicker(names) {")
+        self.assertIn('<input type="checkbox" name="again" value="\' + esc(p.competitorId) + \'">', picker)
+        self.assertNotIn("checked", picker)
+        self.assertIn('(d.revealed_at ? "" : againPicker(names))', admin)
+        again = js_body(admin, "function emailAgain(li, b, id, label) {")
+        self.assertIn('if (!ticked.length) { say("Tick who to email first."); return; }', again)
+        self.assertLess(again.index("ask(b, "), again.index('api().santa("email"'))
+        self.assertIn('api().santa("email", { draw: id, players: ticked.map(function (x) { return x.value; }) })', again)
+        # unticked once sent, so a second tap can't send them another
+        self.assertIn("ticked.forEach(function (x) { x.checked = false; });", again)
 
     def test_the_pages_call_the_function_by_its_name(self):
         auth = read(SITE / "auth.js")
