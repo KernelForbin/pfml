@@ -1607,6 +1607,22 @@ class SecurityCheckCard(unittest.TestCase):
         self.assertNotRegex(body, r"(?i)last \d+ days|\b20\d\d\b")
 
 
+class PrivacyPageAndEmail(unittest.TestCase):
+    """The privacy page said "PFML doesn't send email" for two days after
+    Secret Santa began sending one (found 2026-11-30). While any Edge
+    Function can send through Resend, the page has to say that email is
+    sent, and can't say that none is."""
+
+    def test_it_never_denies_email_while_a_function_can_send_one(self):
+        senders = [p.parent.name for p in sorted((ROOT / "supabase" / "functions").glob("*/index.ts"))
+                   if "api.resend.com" in p.read_text(encoding="utf-8")]
+        self.assertTrue(senders, "no function sends email any more: this test and the page's email wording can go")
+        page = re.sub(r"<[^>]+>", " ", read("privacy.html")).replace("&rsquo;", "'")
+        denial = re.search(r"(?i)\b(doesn't|does not|never)\s+sends?\s+(any\s+)?e-?mail", page)
+        self.assertIsNone(denial, f"the page says {denial.group(0)!r} while {senders} can send one" if denial else "")
+        self.assertTrue(re.search(r"(?i)\bResend\b", page), "the page names no email service")
+
+
 class PinnedTrackBar(unittest.TestCase):
     """On a round page, the song being commented on stays pinned under the
     top bar while its comments scroll past, until the next song's do."""
