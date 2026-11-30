@@ -1623,6 +1623,32 @@ class PrivacyPageAndEmail(unittest.TestCase):
         self.assertTrue(re.search(r"(?i)\bResend\b", page), "the page names no email service")
 
 
+class OfflineRunsStayOffline(unittest.TestCase):
+    """An offline run must not read .env. One live test file did, at import,
+    before asking whether live tests were wanted (found 2026-11-30): every
+    local run then held the secret key, so an offline test that forgot a
+    mock would have reached the real database with it."""
+
+    def test_no_live_test_file_reads_env_unless_asked(self):
+        import importlib.util
+        import os
+        from unittest import mock
+
+        import supa
+
+        def refuse():
+            raise AssertionError("read .env without PFML_LIVE=1")
+
+        env = {k: v for k, v in os.environ.items() if k != "PFML_LIVE"}
+        with mock.patch.dict(os.environ, env, clear=True), mock.patch.object(supa, "_load_env_file", refuse):
+            for path in sorted((ROOT / "tests").glob("test_live_*.py")):
+                with self.subTest(path.name):
+                    # a second copy under another name: the real one, already
+                    # collected, is left alone
+                    spec = importlib.util.spec_from_file_location("offline_copy_of_" + path.stem, path)
+                    spec.loader.exec_module(importlib.util.module_from_spec(spec))
+
+
 class PinnedTrackBar(unittest.TestCase):
     """On a round page, the song being commented on stays pinned under the
     top bar while its comments scroll past, until the next song's do."""

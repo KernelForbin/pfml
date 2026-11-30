@@ -22,6 +22,10 @@ CONFIG = build.OUT_DIR / lp.PLAYLISTS_FILE
 
 
 def ready():
+    # LIVE first: reading .env in an offline run would put the secret key
+    # in this process, where a test that forgot a mock could use it
+    if not LIVE:
+        return False
     rp.supa._load_env_file()
     keys = all(os.environ.get(n) for n in ("SPOTIFY_CLIENT_ID", "SPOTIFY_CLIENT_SECRET", "SPOTIFY_REFRESH_TOKEN"))
     return LIVE and keys and CONFIG.exists()
