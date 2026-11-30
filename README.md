@@ -37,7 +37,8 @@ data/comment_sentiment.json   optional, written by enrich_comments.py, read
 data/translations.json   English for comments and notes in another language;
                          hand-kept, read by build.py if present
 scripts/build.py         CSV -> JSON + season1.html, season2.html, ...
-scripts/publish.py       build, then upload the JSON to Supabase (private)
+scripts/publish.py       build, check, then upload the JSON to Supabase
+                         (private); README, Publish checks
 scripts/invites.py       one-time invite links that link a Google account
                          to a player
 scripts/supa.py          shared helper; reads the secret key from .env
@@ -172,7 +173,9 @@ album art, CRLF handling, season folders in numeric order, identical builds
 across hash seeds), and that every field the build writes is read by a page
 (members download these files, so dead weight is caught). In `publish.py`:
 the album-art lookup (backoff on 429, stopping early and keeping progress),
-the playlist-size parsing, and what gets backed up. Then the site's static
+the playlist-size parsing, the checks that stop a publish, what's sent to
+members and in what order, and the backup with its history. In
+`supa.py`: uploads that try again, and reading a file back. Then the site's static
 contracts (the features page loads nothing but its fonts, every page links
 to it, the scripts load in the order they depend on, generated season pages
 match the template, no `.html` links, the local preview server, no data or
@@ -720,8 +723,9 @@ of the site and Round 7's real data, using real clicks:
    prints a warning for any round that hasn't been reviewed.
 4. Translate any new comment or note that isn't in English into
    `data/translations.json` (see Translations below).
-5. `python scripts/publish.py`. That builds and uploads, and the new data
-   is live for members straight away; there's nothing to commit for data.
+5. `python scripts/publish.py`. That builds, checks the build (Publish
+   checks, below) and uploads, and the new data is live for members
+   straight away; there's nothing to commit for data.
 6. Only if the build created or changed a `site/seasonN.html` page (a new
    season), commit and push that page so GitHub Pages serves it.
 
@@ -736,6 +740,76 @@ plot). A pair of players gets one chance per round they both play, so the
 taste matrix (and Biggest fan, Coldest shoulder) stays empty until four
 rounds, and Silent treatment and Most talked at until five; someone who
 missed a round is a round later.
+
+### Publish checks
+
+A review on 2026-11-30 found a publish could send wrong numbers without
+anything failing, and could destroy its own backup doing it. What it does
+now, in order:
+
+1. **Builds, listening.** `build.py` warns (a line starting `  !`) about
+   an export that would count wrong: one of the four CSVs missing (a
+   missing file used to read as an empty one, so a season without
+   `votes.csv` built every track at 0 points and every submitter a round
+   winner), rounds with tracks and no vote at all, a row that's there
+   twice, and a row pointing at a round, track or player the export
+   doesn't have (`check_export`). Counts only, never names. The build
+   itself carries on, as after any warning.
+2. **Checks.** Nothing is sent if the build warned about anything at all
+   (an unreviewed Daily Double round and a translation that matches
+   nothing included), or if a season has less of something than the last
+   build on this machine had: rounds, tracks, votes, Daily Doubles, rounds
+   with a prompt writer, translations (`season_facts`, `lost_ground`).
+   Those only grow as a season is played, so a drop means an input went
+   missing or broke. That is what catches a `daily_doubles.json` that has
+   gone: to the build, no file means the season has no such rule, so it
+   can't warn. A refusal lists what it found, puts `site/data` back as it
+   was (or the next run would be held to the bad build, and pass), and
+   exits. `--force` publishes anyway, for the rare time a drop is real,
+   such as a round the admin deleted. Under "update the data", a refusal
+   is reported to the user, never forced.
+3. **Backs up, keeping what it replaces.** Each file is read back from
+   `league-exports` first. One that's the same isn't sent again; one that
+   differs has the bucket's copy saved as `history/<UTC time>/<name>`
+   before it's replaced. Before this, every publish overwrote the only
+   other copy with whatever was local, so a hand-kept file damaged here
+   took its backup with it. Three hand-kept files that had no backup are
+   in it now: `data/playlist_overrides.json`, and `round_material.json` and
+   `playlists.json` from `site/data` (as `site-data/<name>`). Nothing
+   prunes `history/`; the files are a few kilobytes each.
+4. **Sends the members' files by name**, each season's and those in
+   `publish.SITE_FILES`, never "every `.json` in `site/data`": a scratch
+   copy left there used to go to members. `index.json` goes last. Home
+   reads it first and follows it to the rest, and the Commissioner page
+   shows its upload time as "last published", so sent last it marks a
+   publish that finished; sent third of twelve, as it was, a publish that
+   stopped after it left Home pointing at a round the season file didn't
+   have. An upload tries three times (after 1 and 3 seconds) on a dropped
+   connection, a timeout, a 5xx or a 429.
+
+The three hand-kept files the build reads (prompt writers, translations,
+Daily Doubles) are read as `utf-8-sig`: a byte-order mark, which Windows
+editors and PowerShell 5.1 add, used to make them unreadable.
+
+**Measured 2026-11-30:** Storage answers a missing object with HTTP 400 and
+`"statusCode":"404"` in the body, not HTTP 404 (`supa.download` reads both
+as "not there", and any other refusal as an error, so a file the bucket
+has can't be mistaken for a new one). The three real seasons built with no
+warning. A rehearsal of the whole publish on the real data, building into
+a temp copy and sending nothing, went through: 12 files for members with
+`index.json` last, 21 backup files compared with the bucket, 18 of them
+identical and not re-sent, the 3 new ones to add, none to keep a copy of.
+
+**Checked:** `tests/test_export_checks.py` and `tests/test_publish.py`
+(made-up seasons, a stand-in for the two buckets, a faked `urlopen`);
+23 breaks of the new code in a scratch clone, each caught. **Not done:**
+no real publish has run through it yet; the first one will add the 3 new
+backup files. The uploads still aren't one transaction, so members can
+see new season files beside an old `index.json` for the seconds a publish
+takes. The hand-kept files still live in `site/data` beside built ones.
+A new file `build.py` writes has to be added to `publish.SITE_FILES` (a
+test fails until it is). `--dry-run` still rewrites `site/data` and
+`site/seasonN.html` and looks up album art; it only sends nothing.
 
 ## Dark mode
 

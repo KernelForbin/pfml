@@ -1,5 +1,38 @@
 # Changelog
 
+## 2026-11-30 (follow-up 8): a publish that checks itself, and keeps what it replaces
+
+- **Found by the review:** the weekly publish could send wrong numbers with
+  nothing failing. A season folder missing its `votes.csv` built every
+  track at 0 points and every submitter a round winner. A missing
+  `daily_doubles.json` dropped every bonus without a word. The backup
+  overwrote its only other copy with whatever was local, in the same run.
+  Files went up in alphabetical order, so a publish that stopped partway
+  left Home pointing at a round the season file didn't have. And every
+  `.json` in `site/data` went to members, whatever it was.
+- **The build warns** about an export that would count wrong: a missing
+  file, rounds with tracks and no votes, a row there twice, a row pointing
+  at nothing. Counts only. It also reads the three hand-kept files with or
+  without a byte-order mark.
+- **A publish checks before it sends.** Nothing goes if the build warned,
+  or if a season has fewer rounds, tracks, votes, Daily Doubles, prompt
+  writers or translations than the last build here. A refusal says why and
+  puts `site/data` back. `--force` overrides, with the user's go-ahead.
+- **The backup runs first and keeps history.** A changed file's old copy
+  is saved under `history/<time>/` before it's replaced; an unchanged one
+  isn't sent again. Three hand-kept files with no backup were added.
+- **Members' files go by name, `index.json` last,** each upload tried three
+  times.
+- **Verified:** 34 new tests on made-up seasons and stand-ins for Supabase;
+  23 breaks of the new code in a scratch clone, all caught (one first
+  slipped because the break itself changed nothing; redone). Storage's
+  answer for a missing file measured on the live project, read-only (HTTP
+  400 with 404 in the body). The whole publish rehearsed on the real data,
+  building into a temp copy and sending nothing: no warnings, 12 files in
+  order, 18 of 21 backup files identical to the bucket's. The suite passes
+  (1,212, after the rebase onto follow-up 7). **No real publish has run through this yet.** README, Publish
+  checks, lists what it still doesn't do.
+
 ## 2026-11-30 (follow-up 7): a thrown-away Secret Santa draw takes only its own notes
 
 - **Found by the review,** before it happened: Throw away deleted a draw's

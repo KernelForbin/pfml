@@ -24,7 +24,12 @@ that only linked members can read. The repo is public, so:
   never commit a CSV, a season/career JSON, `daily_doubles.json` or `.env`.
   The deploy workflow fails if a JSON, CSV or `.env*` file shows up in
   `site/`, or a `data/` folder in the repo.
-- Publish data with `python scripts/publish.py` (builds, then uploads).
+- Publish data with `python scripts/publish.py` (builds, checks, then
+  uploads). It refuses to send anything when the build warned or a season
+  has less than the last build here had (README, Publish checks). A
+  refusal is something to fix or to tell the user about: never pass
+  `--force` without their go-ahead, the standing one for "update the
+  data" included.
   Data changes need no commit; only a new `site/seasonN.html` does.
 - The Supabase secret key lives only in the git-ignored `.env`. It bypasses
   every access rule. Don't print it, don't paste it anywhere, don't put it
