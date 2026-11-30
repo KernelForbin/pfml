@@ -22,6 +22,8 @@ SITE = ROOT / "site"
 MIG = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa.sql")
 REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-28_secret_santa_rehearsal.sql")
 FN = read(ROOT / "supabase" / "functions" / "santa" / "index.ts")
+# the newest follow-up for santa_save and santa_take_out, as the live database has them
+GIFT_COMMENT = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_gift_comment.sql")
 TABLES = ("santa_draws", "santa_pairs", "member_messages")
 # only the Edge Function, with the secret key, calls these
 FUNCTION_ONLY = (("santa_members", "text[]"), ("santa_save", "text, text, boolean, uuid, jsonb"), ("santa_emails", "text"),
@@ -100,20 +102,24 @@ class TheDatabase(unittest.TestCase):
                 note = body.split("note :=", 1)[1].split(";\n", 1)[0]
                 self.assertNotRegex(note, r"name|competitor|box")
 
-    def test_every_note_asks_for_the_gift_note(self):
-        # the user's call (2026-11-28): a comment hidden until after voting,
-        # saying who they had and why they chose the track
-        ask = "leave a comment that''s hidden until after voting: who you had, and why you chose the track for them. Your gift note."
+    def test_every_note_asks_for_the_gift_comment(self):
+        # the user's call (2026-11-30), replacing the hidden gift note of
+        # 2026-11-28: say only "A gift for ____." in the comments shown
+        # before voting. Never the name: the notes go by push and email.
+        ask = 'In visible, pre-voting comments, simply say "A gift for ____." No more context needed.'
         for name in ("santa_save", "santa_take_out"):
             with self.subTest(name):
-                self.assertIn(ask, function(self.sql, name).split("note :=", 1)[1].split(";\n", 1)[0])
-        fix = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa_gift_note.sql")
+                note = function(self.sql, name).split("note :=", 1)[1].split(";\n", 1)[0]
+                self.assertIn(ask, note)
+                self.assertNotIn("hidden until after voting", note.lower())
         for name in ("santa_save", "santa_take_out"):
             with self.subTest("follow-up " + name):
-                self.assertIn(function(fix, name), self.sql)
-        self.assertIn("leave a comment that's hidden until after voting: who you had, and why you chose", FN)
-        self.assertIn("leave a comment that&rsquo;s hidden until after voting, ",
-                      js_body(read(SITE / "app.js"), "function renderSanta() {"))
+                self.assertIn(function(GIFT_COMMENT, name), self.sql)
+        self.assertIn('in visible, pre-voting comments, simply say "A gift for ____." ` +\n        `No more context needed.', FN)
+        self.assertNotIn("hidden until after voting", FN.lower())
+        card = js_body(read(SITE / "app.js"), "function renderSanta() {")
+        self.assertIn("in visible, pre-voting comments, ' +\n                \"simply say &ldquo;A gift for ____.&rdquo; No more context needed.", card)
+        self.assertNotIn("hidden until after voting", card.lower())
 
     def test_an_email_address_comes_back_as_text(self):
         # Supabase's auth.users.email is varchar(255): returned where text was
@@ -121,9 +127,10 @@ class TheDatabase(unittest.TestCase):
         self.assertIn("select u.email::text from public.santa_draws d", function(self.sql, "santa_emails"))
         self.assertIn("(select u.email::text from auth.users u where u.id = p_giver)", function(self.sql, "santa_take_out"))
         fix = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa_email_type.sql")
-        for name in ("santa_emails", "santa_take_out"):
-            with self.subTest(name):
-                self.assertIn(function(fix, name), self.sql)
+        self.assertIn(function(fix, "santa_emails"), self.sql)
+        # santa_take_out was replaced since, by the gift comment, keeping the cast
+        self.assertIn("(select u.email::text from auth.users u where u.id = p_giver)", function(fix, "santa_take_out"))
+        self.assertIn(function(GIFT_COMMENT, "santa_take_out"), self.sql)
 
     def test_its_push_is_a_kind_the_notices_take(self):
         self.assertIn("check (kind in ('nudge_submit', 'nudge_vote', 'sitout', 'rotation', 'santa'));", MIG)

@@ -3043,8 +3043,13 @@ reveals who had whom after voting. The user's calls that day:
   site**, after sign-in.
 - **A gift note** (added the same day): the inbox note, the push, the
   email and the Home card all ask each player, when they submit, to leave
-  a comment hidden until after voting, saying who they had and why they
-  chose the track for them.
+  a comment. Changed 2026-11-30, before the real draw: in the comments
+  shown before voting, say only "A gift for ____." and nothing more (it
+  had been a comment hidden until after voting, saying who they had and
+  why). The notices leave the name blank, since none of them may carry
+  it. The user's first wording also said a missing comment could be found
+  on pfml.fun once the playlist was out; the site can't show that (it gets
+  a Music League round only once voting is over), so it was dropped.
 - **A dry run first** that tells only the admin, then thrown away, then the
   real draw.
 - **Revealed after voting**, by the admin.
@@ -3085,7 +3090,8 @@ for pasting into Supabase, never printed or written down. So:
   `supabase/checks/2026-11-28_secret_santa_rehearsal.sql` (14 checks).
   Follow-ups for the live database, each run after the first:
   `2026-11-28_secret_santa_email_type.sql` and
-  `2026-11-28_secret_santa_gift_note.sql`.
+  `2026-11-28_secret_santa_gift_note.sql`, then
+  `2026-11-30_secret_santa_gift_comment.sql`.
 - `supabase/functions/santa/index.ts`: `draw` (admin), `mine`, `reveal`,
   `takeout` (admin). Members only (it asks `is_member()` with the
   caller's own sign-in), the admin's actions checked with `is_admin()`.

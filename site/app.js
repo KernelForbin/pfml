@@ -537,8 +537,8 @@
               (d.dry_run ? " &middot; dry run" : "") + "</p>" +
             '<p class="announce-body">' + (d.giftee
               ? "You&rsquo;re picking a song for <b>" + who(d.giftee) + "</b>. Find one you think they&rsquo;d love, and submit it to " + esc(d.label) + "." +
-                '</p><p class="announce-body santa-gift"><b>Your gift note:</b> when you submit, leave a comment that&rsquo;s hidden until after voting, ' +
-                "saying who you had and why you chose the track for them."
+                '</p><p class="announce-body santa-gift"><b>Your gift note:</b> in visible, pre-voting comments, ' +
+                "simply say &ldquo;A gift for ____.&rdquo; No more context needed."
               : "Your assignment couldn&rsquo;t be opened. Tell the admin.") + "</p>" +
             '<p class="announce-who">' + (d.dry_run ? "A dry run: only you can see this, and it&rsquo;ll be thrown away."
               : "Only you can see this. Who had whom is revealed after voting.") + "</p></article>";

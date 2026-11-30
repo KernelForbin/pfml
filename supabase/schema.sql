@@ -7361,7 +7361,7 @@ begin
     raise exception 'Every giver has to be a member, once.';
   end if;
   note := 'Your Secret Santa for ' || btrim(p_label) || ' is ready. See who you''re picking a song for on PFML.'
-          || ' When you submit, leave a comment that''s hidden until after voting: who you had, and why you chose the track for them. Your gift note.'
+          || ' In visible, pre-voting comments, simply say "A gift for ____." No more context needed.'
           || case when p_dry then ' (A dry run: nobody else was told.)' else '' end;
   insert into public.member_messages (user_id, kind, body, link)
   select s.giver, 'santa', note, './#santa' from public.santa_pairs s
@@ -7432,7 +7432,7 @@ begin
   tell := not d.dry_run or p_giver = d.drawn_by;
   if tell then
     note := 'Your Secret Santa for ' || d.label || ' has changed. See who you''re picking a song for now on PFML.'
-            || ' When you submit, leave a comment that''s hidden until after voting: who you had, and why you chose the track for them. Your gift note.';
+            || ' In visible, pre-voting comments, simply say "A gift for ____." No more context needed.';
     insert into public.member_messages (user_id, kind, body, link) values (p_giver, 'santa', note, './#santa');
     perform public.site_notify(p_giver, 'santa', 'PFML', note);
   end if;

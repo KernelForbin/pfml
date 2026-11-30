@@ -1,5 +1,21 @@
 # Changelog
 
+## 2026-11-30: Secret Santa, "A gift for ____." before voting
+
+- **Asked:** for Round 13, tell people to say who their track is for in the
+  comments shown before voting, simply "A gift for ____.", with no more
+  context, in place of the hidden gift note.
+- **Changed:** the inbox note and the push (`santa_save`,
+  `santa_take_out`, re-created by `2026-11-30_secret_santa_gift_comment.sql`),
+  the email (the `santa` Edge Function, to redeploy), the Home card and the
+  features page. The name stays blank in all of them. Left out, the user's
+  call: that a missing comment could be found on pfml.fun once the
+  playlist is out, which the site can't do during voting.
+- **Verified:** on the local Postgres, the schema with the rehearsal (14
+  checks held), the new migration on top, and a draw's stored note read
+  back (170 characters); the updated test caught 5 of 5 breaks in a scratch
+  clone; the suite passes.
+
 ## 2026-11-28 (follow-up): Each round's own rules
 
 - **Asked:** every round should have the season's settings as its own,
