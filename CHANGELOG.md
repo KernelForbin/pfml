@@ -1,5 +1,15 @@
 # Changelog
 
+## 2026-11-30 (follow-up 4): Secret Santa in What's new
+
+- **The real draw is live** (the user, 2026-11-30), so the features page's
+  What's new line for Secret Santa, held since 2026-11-28 so the dot on
+  everyone's initials wouldn't give it away, goes in, saying the name shows
+  in the round's tile on Home. `FEATURES_UPDATED` moves to match. The lines
+  for each round's own rules and for Votes stay held, on the user's call.
+- **Verified:** the suite (the date matches a CHANGELOG heading and
+  `FEATURES_UPDATED`).
+
 ## 2026-11-30 (follow-up 3): Votes on profiles, and pages for Tracks and Votes
 
 - **Asked:** on a profile, the tracks a player gave the most points to,
