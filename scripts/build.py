@@ -383,7 +383,7 @@ def load_translations():
     if not path.exists():
         return {}
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))   # hand-kept: an editor's BOM is fine
     except (json.JSONDecodeError, OSError) as e:
         print(f"  ! {TRANSLATIONS_FILE} unreadable ({e}); building without translations")
         return {}
@@ -431,7 +431,7 @@ def load_daily_doubles(folder):
     if not path.exists():
         return None
     try:
-        with open(path, encoding="utf-8") as f:
+        with open(path, encoding="utf-8-sig") as f:
             raw = json.load(f)
     except (json.JSONDecodeError, OSError) as e:
         raise SystemExit(f"{path}: unreadable ({e}). Fix it before building; it changes totals.")
@@ -493,7 +493,7 @@ def load_prompters(folder, names):
     if not path.exists():
         return {}
     try:
-        raw = json.loads(path.read_text(encoding="utf-8"))
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))   # hand-kept: an editor's BOM is fine
     except (json.JSONDecodeError, OSError) as e:
         print(f"  ! {path}: unreadable ({e}); building without prompt writers")
         return {}
@@ -959,11 +959,60 @@ def point_budget(points_at):
     return max(counts, key=lambda t: (counts[t], t)) if counts else None
 
 
+EXPORT_FILES = ("competitors.csv", "rounds.csv", "submissions.csv", "votes.csv")
+
+
+def check_export(folder, competitor_rows, round_rows, sub_rows, vote_rows):
+    """Warnings (a line starting "  !") for an export that would build wrong
+    numbers without a word, found 2026-11-30: read_csv gives [] for a missing
+    file, so a season without its votes.csv built every track at 0 points
+    and every submitter a round winner, and nothing checked a row was the
+    only one of its kind or pointed at something real. The build goes on,
+    as for every warning; scripts/publish.py won't publish one that warned.
+    Counts only, never names. The real exports had none of these that day."""
+    if not round_rows:
+        return   # a season played only on the site has no export to check
+    name = folder.name
+    for f in EXPORT_FILES:
+        if not (folder / f).exists():
+            print(f"  ! {name}: {f} is missing, so everything it holds counts as nothing")
+    if sub_rows and not vote_rows:
+        print(f"  ! {name}: {len(round_rows)} round(s) and no vote at all: every track would tie at 0 and win")
+
+    def repeated(keys):
+        seen, again = set(), 0
+        for k in keys:
+            again += k in seen
+            seen.add(k)
+        return again, seen
+
+    twice, round_ids = repeated(r["ID"] for r in round_rows)
+    if twice:
+        print(f"  ! {name}: rounds.csv has {twice} round(s) a second time; each would count twice")
+    twice, tracks = repeated((s["Round ID"], s["Spotify URI"]) for s in sub_rows)
+    if twice:
+        print(f"  ! {name}: submissions.csv has {twice} track(s) a second time in the same round")
+    twice, _ = repeated((v["Round ID"], v["Spotify URI"], v["Voter ID"]) for v in vote_rows)
+    if twice:
+        print(f"  ! {name}: votes.csv has {twice} vote(s) a second time; only the last of each counts")
+    players = {r["ID"] for r in competitor_rows}
+    for what, n in (("track(s) in a round rounds.csv doesn't have", sum(1 for s in sub_rows if s["Round ID"] not in round_ids)),
+                    ("vote(s) for a track submissions.csv doesn't have",
+                     sum(1 for v in vote_rows if (v["Round ID"], v["Spotify URI"]) not in tracks)),
+                    ("track(s) from a player competitors.csv doesn't have",
+                     sum(1 for s in sub_rows if s["Submitter ID"] not in players)),
+                    ("vote(s) from a player competitors.csv doesn't have",
+                     sum(1 for v in vote_rows if v["Voter ID"] not in players))):
+        if n:
+            print(f"  ! {name}: {n} {what}")
+
+
 def build_season(folder: Path, season_key: str, label: str, translations=None):
     competitor_rows = read_csv(folder / "competitors.csv")
     round_rows = read_csv(folder / "rounds.csv")
     sub_rows = read_csv(folder / "submissions.csv")
     vote_rows = read_csv(folder / "votes.csv")
+    check_export(folder, competitor_rows, round_rows, sub_rows, vote_rows)
 
     # rounds voted on the site join the export's, in the same shape
     site_people, site_rounds, site_subs, site_votes, site_extra = site_season_rows(folder)
