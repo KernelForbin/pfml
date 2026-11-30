@@ -3,8 +3,13 @@
 read it. This replaces "commit the JSON and let GitHub Pages serve it": the
 season data no longer lives in the public repo or on the public site.
 
-    python scripts/publish.py            build, then upload
-    python scripts/publish.py --dry-run  build and list what would upload
+    python scripts/publish.py            build, check, then upload
+    python scripts/publish.py --dry-run  build, check, and list what would upload
+    python scripts/publish.py --force    upload even though the checks object
+
+A dry run sends nothing to Supabase, but it does everything else: it
+rewrites site/data and site/seasonN.html, fetches finished site rounds and
+looks up album art.
 
 What it does:
   0. fetches the rounds voted on pfml.fun whose voting has closed into
@@ -16,18 +21,23 @@ What it does:
   1. runs scripts/build.py (site/data/*.json + site/seasonN.html), then
      writes site/data/playlist_stats.json: each home-page playlist's track
      count and running time, from Spotify's public pages (no key)
-  2. uploads site/data/*.json to the private `league-data` bucket
-  3. upserts every competitor into the `players` table, so invites can
+  2. stops, sending nothing, if the build warned about anything or has less
+     of something than the last build here had (README, Publish checks)
+  3. backs up data/season*/ (CSVs and the hand-kept JSON), the other
+     hand-kept and costly local files, and the two hand-kept files in
+     site/data, to the private `league-exports` bucket, so the only copy
+     isn't on one laptop. A file that changed has its old copy kept under
+     history/ first
+  4. uploads the site's files from site/data to the private `league-data`
+     bucket, index.json last
+  5. upserts every competitor into the `players` table, so invites can
      name them
-  4. backs up data/season*/ (CSVs + daily_doubles.json), and
-     data/comment_sentiment.json, data/track_art.json and
-     data/translations.json when present, to the private `league-exports`
-     bucket, so the only copy isn't on one laptop
 
 Needs SUPABASE_URL and SUPABASE_SECRET_KEY in .env (see scripts/supa.py).
 Still stdlib-only.
 """
 import argparse
+import contextlib
 import json
 import re
 import sys
@@ -43,6 +53,12 @@ import supa   # noqa: E402
 
 DATA_BUCKET = "league-data"
 EXPORT_BUCKET = "league-exports"
+
+# What the pages read, beside each season's own file. index.json is last on
+# purpose (see data_files). The two hand-kept ones are never built.
+HAND_KEPT_SITE_FILES = ("playlists.json", "round_material.json")
+SITE_FILES = ("career.json", "profiles.json", "lookup.json", "catalog.json", "vault.json", "playlist_stats.json",
+              ) + HAND_KEPT_SITE_FILES + ("index.json",)
 
 
 def all_players():
@@ -66,9 +82,45 @@ def backup_files():
     album-art cache (hundreds of rate-limited Spotify lookups) and the
     hand-kept translations."""
     files = [p for f in build.season_folders() for p in sorted(f.iterdir()) if p.suffix in (".csv", ".json")]
-    extras = (build.SENTIMENT_PATH, ART_CACHE, build.DATA_DIR / build.TRANSLATIONS_FILE)
+    extras = (build.SENTIMENT_PATH, ART_CACHE, build.DATA_DIR / build.TRANSLATIONS_FILE,
+              # hand-set matches for round_playlists.py, and the two hand-kept
+              # files that live beside the built ones (found 2026-11-30: none
+              # of the three had a copy anywhere but this laptop and, for the
+              # last two, the bucket the next publish overwrites)
+              build.DATA_DIR / "playlist_overrides.json") + tuple(build.OUT_DIR / n for n in HAND_KEPT_SITE_FILES)
     files += [p for p in extras if p.exists()]
     return files
+
+
+def backup_name(path):
+    """Where a backed-up file goes in the export bucket: its path under
+    data/, or site-data/<name> for one from site/data."""
+    if path.parent == build.OUT_DIR:
+        return f"site-data/{path.name}"
+    return path.relative_to(build.DATA_DIR).as_posix()
+
+
+def back_up(files, stamp):
+    """Copies each file to the export bucket, keeping what it replaces. A
+    file that differs from the bucket's copy first has that copy saved as
+    history/<stamp>/<name>; one that's the same isn't sent again. Found
+    2026-11-30: every publish used to overwrite the bucket's copy with
+    whatever was local, so a hand-kept file damaged here took its only
+    backup with it, in the same run that published the damage."""
+    sent = kept = 0
+    for path in files:
+        name, new = backup_name(path), path.read_bytes()
+        old = supa.download(EXPORT_BUCKET, name)
+        if old == new:
+            continue
+        ctype = "text/csv" if path.suffix == ".csv" else "application/json"
+        if old is not None:
+            supa.upload(EXPORT_BUCKET, f"history/{stamp}/{name}", old, ctype)
+            kept += 1
+        supa.upload(EXPORT_BUCKET, name, new, ctype)
+        sent += 1
+    print(f"Backed up {len(files)} files to {EXPORT_BUCKET}: {sent} new or changed"
+          + (f", {kept} old cop{'y' if kept == 1 else 'ies'} kept under history/{stamp}/." if kept else "."))
 
 
 def fetch_site_rounds():
@@ -236,22 +288,124 @@ def refresh_playlist_stats():
     print(f"Playlists: stats for {len(stats)} of {len(ids)}.")
 
 
+# ---- checks before anything is sent (README, Publish checks) ----
+# Found 2026-11-30: a build can be wrong without failing. A season folder
+# missing its votes.csv or its daily_doubles.json, or a hand-kept file an
+# editor broke, built happily (every track a winner; no bonuses; no prompt
+# writers) and went straight to members. Two checks now stand between a
+# build and an upload: nothing the build warned about, and nothing the last
+# build here had that this one has less of.
+
+class Listening:
+    """Stands in for sys.stdout while the build runs: passes every print
+    through, and keeps the warnings (lines starting "  !")."""
+
+    def __init__(self, out):
+        self.out, self.heard = out, []
+
+    def write(self, text):
+        self.heard.append(text)
+        return self.out.write(text)
+
+    def flush(self):
+        self.out.flush()
+
+    def warnings(self):
+        return [line.strip() for line in "".join(self.heard).splitlines() if line.lstrip().startswith("!")]
+
+
+def season_facts(data):
+    """Counts from one season's built JSON that only grow as a season is
+    played and looked after. Any of them dropping means an input went
+    missing or broke, not that the league changed."""
+    def keys_in(node, names):
+        if isinstance(node, dict):
+            return sum((k in names and bool(v)) + keys_in(v, names) for k, v in node.items())
+        if isinstance(node, list):
+            return sum(keys_in(v, names) for v in node)
+        return 0
+
+    rounds = data.get("rounds") or []
+    songs = [s for r in rounds for s in r.get("songs") or []]
+    return {
+        "rounds": len(rounds),
+        "tracks": len(songs),
+        "votes": sum(len(s.get("votes") or []) for s in songs),
+        "Daily Doubles": len((data.get("dailyDouble") or {}).get("used") or []),
+        "rounds with a prompt writer": sum(1 for r in rounds if r.get("promptBy")),
+        "translations": keys_in(rounds, {"translation", "noteTranslation"}),
+    }
+
+
+def lost_ground(before):
+    """What this build has less of than the one it replaced: a line for each
+    season file that's gone, and each count that dropped. `before` is the
+    built files as they were, {name: bytes}."""
+    lost = []
+    for name in sorted(n for n in before if re.fullmatch(r"season\d+\.json", n)):
+        path = build.OUT_DIR / name
+        if not path.exists():
+            lost.append(f"{name} was built last time and isn't now")
+            continue
+        try:
+            old = season_facts(json.loads(before[name]))
+        except ValueError:
+            continue   # the old copy was unreadable: nothing to hold the new one to
+        new = season_facts(json.loads(path.read_text(encoding="utf-8")))
+        lost += [f"{name[:-5]}: {new[what]} {what}, where the last build had {old[what]}"
+                 for what in old if new[what] < old[what]]
+    return lost
+
+
+def data_files():
+    """(the files for the members' bucket, in sending order; what else is in
+    site/data). By name, never "every .json": a scratch copy left there used
+    to go to members too. index.json goes last: Home reads it first and
+    follows it to the rest, and the Commissioner page reads its upload time
+    as "last published", so sent last it marks a publish that finished."""
+    seasons = [f"season{int(re.search(r'[0-9]+', f.name).group())}.json" for f in build.season_folders()]
+    wanted = [build.OUT_DIR / n for n in seasons + list(SITE_FILES)]
+    files = [p for p in wanted if p.exists()]
+    return files, sorted(p.name for p in build.OUT_DIR.glob("*.json") if p not in files)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Build and publish PFML data to Supabase.")
-    ap.add_argument("--dry-run", action="store_true", help="build and list uploads, send nothing")
+    ap.add_argument("--dry-run", action="store_true", help="build, check and list uploads; send nothing to Supabase")
+    ap.add_argument("--force", action="store_true",
+                    help="publish even though the checks object (a round really was removed, say)")
     args = ap.parse_args()
 
-    # read-only, so a dry run fetches them too (but needs the keys for it)
-    if args.dry_run and not supa.has_keys():
-        print("Site rounds: not fetched (no keys in .env); the build uses any saved site_rounds.json.")
-    else:
-        fetch_site_rounds()
-    refresh_art()
-    print("Building...")
-    build.main()
+    # the built files as they are now, to compare with and to put back
+    before = {p.name: p.read_bytes() for p in sorted(build.OUT_DIR.glob("*.json"))} if build.OUT_DIR.exists() else {}
+
+    heard = Listening(sys.stdout)
+    with contextlib.redirect_stdout(heard):
+        # read-only, so a dry run fetches them too (but needs the keys for it)
+        if args.dry_run and not supa.has_keys():
+            print("Site rounds: not fetched (no keys in .env); the build uses any saved site_rounds.json.")
+        else:
+            fetch_site_rounds()
+        refresh_art()
+        print("Building...")
+        build.main()
     refresh_playlist_stats()
 
-    json_files = sorted(build.OUT_DIR.glob("*.json"))
+    problems = heard.warnings() + lost_ground(before)
+    if problems:
+        print(f"\nThe checks found {len(problems)} thing(s) a publish would put in front of members:")
+        for line in problems:
+            print(f"  - {line.lstrip('! ')}")
+        if not args.force:
+            for name, data in before.items():
+                (build.OUT_DIR / name).write_bytes(data)
+            raise SystemExit("Nothing was sent, and site/data is back as it was. Fix what's above and run it again; "
+                             "--force publishes as it is, if that really is right.")
+        print("Going on anyway (--force).")
+
+    json_files, strays = data_files()
+    if strays:
+        print(f"Not part of the site, so not uploaded: {', '.join(strays)} (in site/data).")
     exports = backup_files()
     players = all_players()
 
@@ -262,19 +416,16 @@ def main():
         return
 
     supa.config()  # fail fast on missing keys, before any upload
+    # the backup first: if anything below fails, the inputs are already safe
+    back_up(exports, time.strftime("%Y-%m-%dT%H%M%SZ", time.gmtime()))
+
     for p in json_files:
         supa.upload(DATA_BUCKET, p.name, p.read_bytes(), "application/json")
-    print(f"Uploaded {len(json_files)} data files to {DATA_BUCKET}.")
+    print(f"Uploaded {len(json_files)} data files to {DATA_BUCKET}, index.json last.")
 
     supa.request("POST", "/rest/v1/players", body=players,
                  headers={"Prefer": "resolution=merge-duplicates,return=minimal"})
     print(f"Upserted {len(players)} players.")
-
-    for p in exports:
-        rel = p.relative_to(build.DATA_DIR).as_posix()
-        ctype = "text/csv" if p.suffix == ".csv" else "application/json"
-        supa.upload(EXPORT_BUCKET, rel, p.read_bytes(), ctype)
-    print(f"Backed up {len(exports)} export files to {EXPORT_BUCKET}.")
 
     print("\nDone. If build.py created or changed site/seasonN.html (a new season), "
           "commit and push those pages; the data itself is never committed.")
