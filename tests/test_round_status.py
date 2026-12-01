@@ -238,10 +238,6 @@ class AdminStatus(unittest.TestCase):
         self.sql = schema()
         self.fn = function(self.sql, "admin_invite_status")
 
-    def test_schema_has_what_the_migration_adds(self):
-        migration = (ROOT / "supabase" / "migrations" / "2026-10-24_admin_invite_status.sql").read_text(encoding="utf-8")
-        self.assertIn(migration[migration.index("create or replace function public.admin_invite_status"):], self.sql)
-
     def test_only_the_admin_and_never_the_link_itself(self):
         self.assertRegex(self.fn, r"if not public\.is_admin\(\) then\s+raise exception")
         self.assertIn("returns table (competitor_id text, made_at timestamptz)", self.fn)

@@ -15,7 +15,7 @@ from test_submissions import block, function, read, schema
 
 SITE = ROOT / "site"
 FN = ROOT / "supabase" / "functions" / "send-reminders"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-25_reminders.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 MEMBER_CALLS = {"save_push_subscription": "text, text, text", "remove_push_subscription": "text",
                 "my_push_subscriptions": "", "set_email_reminders": "boolean",
                 "my_notification_choices": "", "set_notification_choice": "text, boolean"}

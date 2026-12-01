@@ -14,7 +14,7 @@ from test_reminders import js_body
 
 SITE = ROOT / "site"
 SQL = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
-MIG = (ROOT / "supabase" / "migrations" / "2026-10-28_voters_lounge.sql").read_text(encoding="utf-8")
+MIG = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
 REHEARSAL = (ROOT / "supabase" / "checks" / "2026-10-28_voters_lounge_rehearsal.sql").read_text(encoding="utf-8")
 LOUNGE = (SITE / "lounge.js").read_text(encoding="utf-8")
 
@@ -27,7 +27,7 @@ class TheDatabase(unittest.TestCase):
                 self.assertIn(f"alter table public.{table} enable row level security;", MIG)
                 self.assertIn(f"revoke all on table public.{table} from anon, authenticated;", MIG)
                 self.assertNotRegex(MIG, rf"grant [^;]* on table public\.{table}")
-        self.assertNotIn("create policy", MIG)
+                self.assertNotRegex(MIG, rf"create policy [^;]* on public\.{table}\b")
         for name, args in (("lounge_status", "uuid, boolean"), ("lounge_messages", "uuid, boolean"),
                            ("lounge_post", "uuid, boolean, text"), ("lounge_react", "bigint, text, boolean"),
                            ("lounge_remove", "bigint")):

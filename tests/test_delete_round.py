@@ -8,7 +8,7 @@ from support import ROOT
 from test_reminders import js_body
 from test_submissions import function, read, schema
 
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-25_delete_round.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 REHEARSAL = ROOT / "supabase" / "checks" / "2026-10-25_delete_round_rehearsal.sql"
 PAGE = read(ROOT / "site" / "commissioner.js")
 AUTH = read(ROOT / "site" / "auth.js")

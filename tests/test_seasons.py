@@ -12,7 +12,7 @@ from test_reminders import js_body
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-25_seasons.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 REHEARSAL = ROOT / "supabase" / "checks" / "2026-10-25_seasons_rehearsal.sql"
 COMMISSIONER_CALLS = {"create_site_season": "jsonb", "update_site_season": "text, jsonb", "add_site_season_round": "text, text, text, jsonb",
                       "move_site_season_round": "uuid, boolean", "remove_site_season_round": "uuid",

@@ -9,7 +9,7 @@ import unittest
 from support import ROOT, sql_function
 
 SQL = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
-MIG = (ROOT / "supabase" / "migrations" / "2026-10-27_demo_ballots.sql").read_text(encoding="utf-8")
+MIG = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
 REHEARSAL = (ROOT / "supabase" / "checks" / "2026-10-27_demo_ballots_rehearsal.sql").read_text(encoding="utf-8")
 
 
@@ -21,7 +21,7 @@ class ThePracticeTable(unittest.TestCase):
         self.assertIn("alter table public.site_demo_ballots enable row level security;", MIG)
         self.assertIn("revoke all on table public.site_demo_ballots from anon, authenticated;", MIG)
         self.assertNotRegex(MIG, r"grant [^;]* on table public\.site_demo_ballots")
-        self.assertNotIn("create policy", MIG)
+        self.assertNotRegex(MIG, r"create policy [^;]* on public\.site_demo_ballots\b")
         for name, args in (("save_demo_ballot", "uuid, jsonb, boolean"), ("my_demo_ballot", "uuid")):
             with self.subTest(name):
                 self.assertIn(f"revoke all on function public.{name}({args}) from public, anon;", MIG)

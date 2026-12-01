@@ -13,7 +13,7 @@ from test_reminders import js_body
 
 SITE = ROOT / "site"
 SQL = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
-MIG = (ROOT / "supabase" / "migrations" / "2026-10-27_ballot_drafts.sql").read_text(encoding="utf-8")
+MIG = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
 REHEARSAL = (ROOT / "supabase" / "checks" / "2026-10-27_ballot_drafts_rehearsal.sql").read_text(encoding="utf-8")
 VOTING = (SITE / "voting.js").read_text(encoding="utf-8")
 AUTH = (SITE / "auth.js").read_text(encoding="utf-8")
@@ -25,7 +25,7 @@ class TheDatabase(unittest.TestCase):
         self.assertIn("alter table public.site_ballot_drafts enable row level security;", MIG)
         self.assertIn("revoke all on table public.site_ballot_drafts from anon, authenticated;", MIG)
         self.assertNotRegex(MIG, r"grant [^;]* on table public\.site_ballot_drafts")
-        self.assertNotIn("create policy", MIG)
+        self.assertNotRegex(MIG, r"create policy [^;]* on public\.site_ballot_drafts\b")
         for name, args in (("save_ballot_draft", "uuid, jsonb"), ("my_ballot_draft", "uuid")):
             with self.subTest(name):
                 self.assertIn(f"revoke all on function public.{name}({args}) from public, anon;", MIG)

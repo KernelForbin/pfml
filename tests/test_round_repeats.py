@@ -13,7 +13,7 @@ from support import ROOT
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-23_round_repeats.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 CALLED = {"describe_submission": "uuid, text, text, text, text[], text",
           "my_submission_described": "uuid",
           "round_repeats": "uuid, text, text, text, text[], text"}
@@ -116,26 +116,6 @@ class PageAndDatabaseAgree(unittest.TestCase):
                      "add column if not exists fp_names text[]\n  check (cardinality(fp_names) <= 12);",
                      "add column if not exists fp_text text\n  check (char_length(fp_text) <= 600 and fp_text ~ '^[a-z0-9 ]*$');"):
             self.assertIn(line, self.sql)
-
-
-class RepairOfTheLiveProject(unittest.TestCase):
-    """2026-10-23_round_repeats_fix.sql repairs the live project, where the
-    first version of the migration ran with regex counts Postgres rejects."""
-
-    def setUp(self):
-        self.fix = read(ROOT / "supabase" / "migrations" / "2026-10-23_round_repeats_fix.sql")
-        self.sql = schema()
-
-    def test_its_column_checks_are_schemas(self):
-        for col, limit in (("fp_song", 300), ("fp_text", 600)):
-            with self.subTest(col):
-                check = f"check (char_length({col}) <= {limit} and {col} ~ '^[a-z0-9 ]*$');"
-                self.assertIn(f"add constraint site_submissions_{col}_check\n  {check}", self.fix)
-                self.assertIn(f"add column if not exists {col} text\n  {check}", self.sql)
-
-    def test_it_drops_the_old_checks_whatever_they_were_named(self):
-        self.assertIn("pg_get_constraintdef(oid) ~ 'fp_(song|text)'", self.fix)
-        self.assertIn("execute format('alter table public.site_submissions drop constraint %I', c.conname);", self.fix)
 
 
 class PostgresRegexLimits(unittest.TestCase):

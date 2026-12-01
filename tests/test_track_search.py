@@ -12,7 +12,7 @@ from support import ROOT
 
 SITE = ROOT / "site"
 FUNCTION = ROOT / "supabase" / "functions" / "search-tracks" / "index.ts"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-19_search_cache.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 
 
 def read(path):

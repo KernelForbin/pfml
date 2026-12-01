@@ -13,7 +13,7 @@ from support import ROOT
 from test_submissions import block, function, read, schema
 
 SITE = ROOT / "site"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-25_site_voting.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 REHEARSAL = ROOT / "supabase" / "checks" / "2026-10-25_site_voting_rehearsal.sql"
 MEMBER_CALLS = ["site_round_phase", "cast_ballot", "my_ballot", "site_round_voters", "site_round_results", "site_round_votes"]
 

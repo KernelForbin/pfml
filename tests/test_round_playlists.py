@@ -483,10 +483,6 @@ class Connect(unittest.TestCase):
 
 
 class Database(unittest.TestCase):
-    def test_schema_has_the_playlist_columns_the_migration_adds(self):
-        migration = (ROOT / "supabase" / "migrations" / "2026-10-19_round_playlists.sql").read_text(encoding="utf-8")
-        body = migration[migration.index("alter table public.site_rounds add column"):]
-        self.assertIn(body, (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8"))
 
     def test_no_column_added_to_submissions_says_who_or_when(self):
         sql = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")

@@ -17,7 +17,7 @@ from test_site_results import PLAYERS, SITE_ROUND, write_site
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIG = read(ROOT / "supabase" / "migrations" / "2026-10-29_season_roles.sql")
+MIG = read(ROOT / "supabase" / "schema.sql")
 REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-10-29_season_roles_rehearsal.sql")
 SEASONS = read(SITE / "seasons.js")
 

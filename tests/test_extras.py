@@ -14,7 +14,7 @@ from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
 FN = ROOT / "supabase" / "functions" / "send-reminders" / "index.ts"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-25_extras.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 REHEARSAL = ROOT / "supabase" / "checks" / "2026-10-25_extras_rehearsal.sql"
 
 

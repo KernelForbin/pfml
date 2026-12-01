@@ -18,7 +18,7 @@ from test_reminders import js_body
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIG = read(ROOT / "supabase" / "migrations" / "2026-11-25_commissioner_tools.sql")
+MIG = read(ROOT / "supabase" / "schema.sql")
 REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-25_commissioner_tools_rehearsal.sql")
 
 # what the pages call: each checks who's asking

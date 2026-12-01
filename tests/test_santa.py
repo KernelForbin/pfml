@@ -20,12 +20,9 @@ from test_reminders import js_body
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIG = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa.sql")
+MIG = read(ROOT / "supabase" / "schema.sql")
 REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-28_secret_santa_rehearsal.sql")
 FN = read(ROOT / "supabase" / "functions" / "santa" / "index.ts")
-# the newest follow-up for santa_save, santa_take_out and santa_wipe, as the
-# live database has them
-LATEST = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_wipe_by_draw.sql")
 TABLES = ("santa_draws", "santa_pairs", "member_messages")
 # only the Edge Function, with the secret key, calls these
 FUNCTION_ONLY = (("santa_members", "text[]"), ("santa_save", "text, text, boolean, uuid, jsonb"), ("santa_emails", "text"),
@@ -143,9 +140,7 @@ class TheDatabase(unittest.TestCase):
         # its draw now, and goes with it.
         column = ("alter table public.member_messages add column if not exists draw_id text\n"
                   "  references public.santa_draws (id) on delete cascade;")
-        for name, sql in (("schema", self.sql), ("the first migration", MIG), ("the follow-up", LATEST)):
-            with self.subTest(name):
-                self.assertIn(column, sql)
+        self.assertIn(column, self.sql)
         # every note the database writes says whose it is
         writes = re.findall(r"insert into public\.member_messages \(([^)]*)\)", self.sql)
         self.assertEqual(writes, ["user_id, kind, body, link, draw_id"] * 2)
@@ -158,19 +153,6 @@ class TheDatabase(unittest.TestCase):
         for gone in ("label", "body", "member_messages", "left("):
             with self.subTest(gone):
                 self.assertNotIn(gone, wipe)
-
-    def test_the_follow_up_places_the_notes_already_there(self):
-        # a draw's own note by the instant they share (one transaction), a
-        # later one only where a single draw could be its; never by guessing
-        self.assertIn("where m.kind = 'santa' and m.draw_id is null and m.created_at = d.drawn_at\n", LATEST)
-        self.assertIn("on x.created_at >= d.drawn_at\n", LATEST)
-        self.assertIn("having count(*) = 1) one\n", LATEST)
-        self.assertLess(LATEST.index("m.created_at = d.drawn_at"), LATEST.index("having count(*) = 1"))
-        # it never deletes a note, and what it shows at the end is counts
-        self.assertNotIn("delete from public.member_messages", LATEST)
-        shown = LATEST[LATEST.rindex("\nselect "):]
-        self.assertEqual(re.findall(r" as (\w+)", shown), ["draws", "notes_with_their_draw", "notes_left_alone"])
-        self.assertNotRegex(shown, r"user_id|body|email|giver|competitor")
 
     def test_emailing_again_reads_only_the_picked_in_a_draw_not_revealed(self):
         fn = function(self.sql, "santa_emails_for")

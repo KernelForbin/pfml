@@ -17,14 +17,14 @@ from test_spectator_points import spectator_round
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIG = read(ROOT / "supabase" / "migrations" / "2026-10-29_hidden_prompts.sql")
+MIG = read(ROOT / "supabase" / "schema.sql")
 REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-10-29_hidden_prompts_rehearsal.sql")
 GRADER = read(ROOT / "supabase" / "functions" / "grade-guesses" / "index.ts")
 GUESS = read(SITE / "guess.js")
 
 
 # the grants of columns site_rounds gained after this migration
-LATER_GRANTS = [line for line in read(ROOT / "supabase" / "migrations" / "2026-11-25_commissioner_tools.sql").splitlines()
+LATER_GRANTS = [line for line in read(ROOT / "supabase" / "schema.sql").splitlines()
                 if line.startswith("grant select (") and "on table public.site_rounds to authenticated" in line]
 
 

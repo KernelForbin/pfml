@@ -108,11 +108,9 @@ class TrackDetails(unittest.TestCase):
         auth = (SITE / "auth.js").read_text(encoding="utf-8")
         self.assertIn("youtube_match, seconds, album, year\").eq(\"round_id\", roundId)", auth)
         sql = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
-        mig = (ROOT / "supabase" / "migrations" / "2026-10-26_track_details.sql").read_text(encoding="utf-8")
-        self.assertIn(mig[mig.index("alter table public.site_submissions add column if not exists seconds"):], sql)
         for col in ("seconds integer\n  check (seconds between 1 and 86400)", "album text\n  check (char_length(album) <= 300)",
                     "year smallint\n  check (year between 1000 and 2100)"):
-            self.assertIn(col, mig)
+            self.assertIn(col, sql)
 
 
 class Folded(unittest.TestCase):

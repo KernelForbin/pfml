@@ -13,7 +13,7 @@ from test_reminders import js_body
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-11-28_round_rules.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 REHEARSAL = ROOT / "supabase" / "checks" / "2026-11-28_round_rules_rehearsal.sql"
 RULES = ("songs_per_round", "point_budget", "max_per_track", "nonvoters_keep_points", "downvotes",
          "max_down_per_track", "services", "repeat_rule")

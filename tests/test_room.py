@@ -17,7 +17,7 @@ from test_reminders import js_body
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIG = read(ROOT / "supabase" / "migrations" / "2026-11-25_live_room.sql")
+MIG = read(ROOT / "supabase" / "schema.sql")
 REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-25_live_room_rehearsal.sql")
 TABLES = ("room_tracks", "room_plays", "room_state", "room_djs", "room_presence", "room_votes", "room_messages")
 PAGE_FUNCTIONS = (("room_here", "bigint"), ("room_leave", ""), ("room_step_up", ""), ("room_step_down", ""), ("room_skip", ""),
@@ -224,7 +224,7 @@ class ThePage(unittest.TestCase):
         self.assertIn("live room", read(SITE / "privacy.html"))
 
 
-PEEK_MIG = read(ROOT / "supabase" / "migrations" / "2026-11-26_room_peek.sql")
+PEEK_MIG = read(ROOT / "supabase" / "schema.sql")
 PEEK_REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-26_room_peek_rehearsal.sql")
 
 

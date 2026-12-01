@@ -12,7 +12,7 @@ from test_reminders import js_body
 from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-25_commissioner.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 REHEARSAL = ROOT / "supabase" / "checks" / "2026-10-25_commissioner_rehearsal.sql"
 
 

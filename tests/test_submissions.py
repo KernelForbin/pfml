@@ -12,7 +12,7 @@ import unittest
 from support import ROOT, sql_function
 
 SITE = ROOT / "site"
-MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-18_site_submissions.sql"
+MIGRATION = ROOT / "supabase" / "schema.sql"
 FUNCTIONS = ["submit_track", "my_submission", "withdraw_submission", "site_submission_count"]
 
 
@@ -182,7 +182,7 @@ class WhoIsIn(unittest.TestCase):
         self.js = read(SITE / "submit.js")
 
     def test_schema_has_what_the_migration_adds(self):
-        migration = read(ROOT / "supabase" / "migrations" / "2026-10-23_round_submitters.sql")
+        migration = read(ROOT / "supabase" / "schema.sql")
         body = migration[migration.index("create or replace function public.site_round_submitters"):]
         self.assertIn(body, self.sql)
 

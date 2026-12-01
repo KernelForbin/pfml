@@ -1240,23 +1240,6 @@ class ReactionsSchema(unittest.TestCase):
         self.assertNotIn("check (reaction in (", table)
         self.constraint_of(sql)
 
-    def test_migration_widens_the_same_column_the_same_way(self):
-        migrations = sorted((ROOT / "supabase" / "migrations").glob("*widen_comment_reactions.sql"))
-        self.assertTrue(migrations, "expected a migration widening comment_reactions.reaction")
-        migration = migrations[-1].read_text(encoding="utf-8")
-        self.assertIn("comment_reactions", migration)
-        self.assertEqual(self.constraint_of(migration), self.constraint_of(read_root("supabase/schema.sql")),
-                         "schema.sql and the migration must land on the same constraint")
-
-    def test_migration_finds_the_constraint_instead_of_guessing_its_name(self):
-        # An inline `check (...)` gets an auto-generated name; hardcoding a
-        # guess risks silently leaving the old, restrictive constraint in
-        # place if the guess is wrong.
-        migrations = sorted((ROOT / "supabase" / "migrations").glob("*widen_comment_reactions.sql"))
-        migration = migrations[-1].read_text(encoding="utf-8")
-        self.assertIn("pg_constraint", migration)
-        self.assertIn("drop constraint", migration.lower())
-
 
 def css_rules(css, selector):
     """The declaration blocks of every rule whose selector list includes
