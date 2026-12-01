@@ -9,7 +9,7 @@ tests/test_live_voters_lounge.py; the page was checked in a browser
 import re
 import unittest
 
-from support import ROOT
+from support import ROOT, sql_function
 from test_reminders import js_body
 
 SITE = ROOT / "site"
@@ -17,11 +17,6 @@ SQL = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
 MIG = (ROOT / "supabase" / "migrations" / "2026-10-28_voters_lounge.sql").read_text(encoding="utf-8")
 REHEARSAL = (ROOT / "supabase" / "checks" / "2026-10-28_voters_lounge_rehearsal.sql").read_text(encoding="utf-8")
 LOUNGE = (SITE / "lounge.js").read_text(encoding="utf-8")
-
-
-def sql_function(text, name):
-    start = text.index(f"create or replace function public.{name}(")
-    return text[start:text.index("$$;", start)]
 
 
 class TheDatabase(unittest.TestCase):
@@ -47,42 +42,42 @@ class TheDatabase(unittest.TestCase):
     def test_nothing_a_member_can_call_gives_out_who(self):
         for name in ("lounge_status", "lounge_messages"):
             with self.subTest(name):
-                head = sql_function(MIG, name).split("as $$", 1)[0]
+                head = sql_function(name).split("as $$", 1)[0]
                 self.assertNotRegex(head, r"user_id|competitor_id|\bname\b")
-        status = sql_function(MIG, "lounge_status")
+        status = sql_function("lounge_status")
         self.assertNotIn("user_id", status.split("return jsonb_build_object(", 1)[1])
 
     def test_in_means_voted_and_open_means_three_voters_while_voting(self):
-        state = sql_function(MIG, "lounge_state")
+        state = sql_function("lounge_state")
         self.assertIn("else exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = auth.uid()) end,", state)
         self.assertIn("case when p_practice then 1 else 3 end", state)
-        can = sql_function(MIG, "lounge_can")
+        can = sql_function("lounge_can")
         self.assertIn("select (s.phase = 'voting' and s.is_in and s.voters >= s.needed)", can)
         # read only, every member, once voting has closed; never the practice one
         self.assertIn("or (not p_write and not p_practice and s.phase = 'finished')", can)
 
     def test_a_music_league_round_has_no_lounge(self):
-        state = sql_function(MIG, "lounge_state")
+        state = sql_function("lounge_state")
         self.assertIn("when not r.votes_on_site then 'closed'", state)
 
     def test_one_message_a_day_280_characters(self):
-        post = sql_function(MIG, "lounge_post")
+        post = sql_function("lounge_post")
         self.assertIn("if char_length(body) > 280 then", post)
         self.assertIn("perform pg_advisory_xact_lock(", post)
         self.assertIn("if last_at is not null and last_at + public.lounge_gap(p_practice) > at then", post)
         # a removed message still counts: the check doesn't skip them
         self.assertNotIn("removed_at", post.split("select max(m.created_at) into last_at", 1)[1].split(";", 1)[0])
-        self.assertIn("then interval '10 minutes' else interval '24 hours' end", sql_function(MIG, "lounge_gap"))
+        self.assertIn("then interval '10 minutes' else interval '24 hours' end", sql_function("lounge_gap"))
         self.assertIn("check (char_length(body) between 1 and 280)", MIG)
 
     def test_only_the_admin_removes_and_never_sees_who(self):
-        remove = sql_function(MIG, "lounge_remove")
+        remove = sql_function("lounge_remove")
         self.assertIn("if not public.is_admin() then", remove)
         self.assertNotIn("returns", remove.split("as $$", 1)[1])
 
     def test_reactions_are_the_six(self):
         self.assertIn("check (reaction in ('fire', 'laugh', 'hundred', 'eyes', 'heart', 'grimace'))", MIG)
-        self.assertIn("if not public.lounge_can(m.round_id, m.practice, true) then", sql_function(MIG, "lounge_react"))
+        self.assertIn("if not public.lounge_can(m.round_id, m.practice, true) then", sql_function("lounge_react"))
 
     def test_the_rehearsal_counts_its_checks(self):
         self.assertEqual(len(re.findall(r"^  checks := checks \+ 1;", REHEARSAL, re.M)), 13)

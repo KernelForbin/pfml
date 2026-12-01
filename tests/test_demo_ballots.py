@@ -6,16 +6,11 @@ and tests/test_live_demo_ballots.py; README, Round demo."""
 import re
 import unittest
 
-from support import ROOT
+from support import ROOT, sql_function
 
 SQL = (ROOT / "supabase" / "schema.sql").read_text(encoding="utf-8")
 MIG = (ROOT / "supabase" / "migrations" / "2026-10-27_demo_ballots.sql").read_text(encoding="utf-8")
 REHEARSAL = (ROOT / "supabase" / "checks" / "2026-10-27_demo_ballots_rehearsal.sql").read_text(encoding="utf-8")
-
-
-def sql_function(text, name):
-    start = text.index(f"create or replace function public.{name}(")
-    return text[start:text.index("$$;", start)]
 
 
 class ThePracticeTable(unittest.TestCase):
@@ -36,20 +31,20 @@ class ThePracticeTable(unittest.TestCase):
     def test_it_never_touches_a_real_vote_or_draft(self):
         for name in ("save_demo_ballot", "my_demo_ballot", "demo_ballot_problem"):
             with self.subTest(name):
-                body = sql_function(MIG, name)
+                body = sql_function(name)
                 self.assertNotIn("site_votes", body)
                 self.assertNotIn("site_ballot_drafts", body)
 
     def test_each_member_reads_and_writes_their_own(self):
-        save = sql_function(MIG, "save_demo_ballot")
+        save = sql_function("save_demo_ballot")
         self.assertIn("uid uuid := auth.uid();", save)
         self.assertIn("where user_id = uid;", save)
         self.assertIn("if not public.is_member() then", save)
-        mine = sql_function(MIG, "my_demo_ballot")
+        mine = sql_function("my_demo_ballot")
         self.assertIn("where d.user_id = auth.uid() and d.source_round = p_round and public.is_member();", mine)
 
     def test_it_takes_only_what_the_demo_can_make(self):
-        rules = sql_function(MIG, "demo_ballot_problem")
+        rules = sql_function("demo_ballot_problem")
         self.assertIn("jsonb_array_length(p_ballot) > 150", rules)
         self.assertIn("where s.round_id = p_round and s.id::text = e->>'submission'", rules)
         self.assertIn("count(distinct e->>'submission')", rules)
@@ -58,7 +53,7 @@ class ThePracticeTable(unittest.TestCase):
         self.assertIn("or case when jsonb_typeof(e->'points') = 'number'\n                             then (e->>'points')::numeric", rules)
 
     def test_a_new_round_s_demo_starts_afresh_and_a_submit_keeps_both(self):
-        save = sql_function(MIG, "save_demo_ballot")
+        save = sql_function("save_demo_ballot")
         self.assertIn("set draft = case when source_round = p_round then draft else '[]'::jsonb end,", save)
         self.assertIn("update public.site_demo_ballots set ballot = clean, draft = clean, draft_saved_at = at where user_id = uid;", save)
 

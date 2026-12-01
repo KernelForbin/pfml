@@ -22,6 +22,41 @@ import publish  # noqa: E402
 REAL_DATA_DIR = build.DATA_DIR
 REAL_OUT_DIR = build.OUT_DIR
 
+SCHEMA = ROOT / "supabase" / "schema.sql"
+
+
+def sql_function(name, sql=None, args=None):
+    """public.<name> as schema.sql defines it (or as `sql` does), from its
+    "create or replace function" to its closing "$$;".
+
+    schema.sql holds each function once, with the body it has now, so this
+    is the live one. It used to hold every superseded body too, and the
+    tests had four extractors: three took the first definition and one the
+    last, so some rules were being checked against code that no longer ran
+    (found 2026-11-30). This one refuses to guess: it raises when the
+    function isn't there, when it's there more than once and `args` (how
+    its argument list starts) doesn't pick one, and when the closing $$; is
+    missing, which used to return the rest of the file and let assertNotIn
+    pass on anything."""
+    if sql is None:
+        sql = SCHEMA.read_text(encoding="utf-8")
+    opening = f"create or replace function public.{name}("
+    starts = []
+    at = sql.find(opening)
+    while at != -1:
+        starts.append(at)
+        at = sql.find(opening, at + 1)
+    if args is not None:
+        starts = [s for s in starts if sql.startswith(opening + args, s)]
+    if len(starts) != 1:
+        raise LookupError(f"{name}: {len(starts)} definitions" + ("" if args is None else f" starting ({args}"))
+    start = starts[0]
+    end = sql.find("$$;", start)
+    following = sql.find("create or replace function", start + 1)
+    if end == -1 or (following != -1 and following < end):
+        raise LookupError(f"{name}: no closing $$; before the next function")
+    return sql[start:end + 3]
+
 # Music League's export columns, copied from a real export's header row.
 HEADERS = {
     "competitors": ["ID", "Name"],

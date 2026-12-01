@@ -113,8 +113,7 @@ class Ballots(unittest.TestCase):
         # the one cast_ballot calls: upvotes spent in full, downvotes
         # optional up to their limit (Season 1's exports: every ballot spent
         # all 16 upvotes, 15 of 316 used downvotes)
-        fn = function(self.sql, "ballot_problem")
-        self.assertIn("create or replace function public.ballot_problem(p_budget int, p_max int, p_down int, p_down_max int,", fn)
+        fn = function(self.sql, "ballot_problem", "p_budget int, p_max int, p_down int, p_down_max int,")
         self.assertIn("immutable", fn)
         for rule in ("where p < 0) and coalesce(p_down, 0) = 0", "where p > p_max", "where p < -p_down_max", "where own and p <> 0",
                      "where p > 0), 0) <> p_budget", "where p < 0), 0) > p_down\n"):

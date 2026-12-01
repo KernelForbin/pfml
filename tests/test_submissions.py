@@ -9,7 +9,7 @@ the site)."""
 import re
 import unittest
 
-from support import ROOT
+from support import ROOT, sql_function
 
 SITE = ROOT / "site"
 MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-18_site_submissions.sql"
@@ -25,17 +25,14 @@ def schema():
 
 
 def block(sql, start):
-    """From `start` to the end of that statement (a function runs to its
-    closing $$;). The last one, when there are several: schema.sql runs top
-    to bottom, so a function a later migration redefines (it says so at its
-    section's head) stands as last written."""
+    """From `start` to the end of that statement: the last one, when a
+    statement is written more than once. For a function, use function()."""
     i = sql.rindex(start)
-    end = "$$;" if start.startswith("create or replace function") else ";\n"
-    return sql[i:sql.index(end, i) + len(end)]
+    return sql[i:sql.index(";\n", i) + 2]
 
 
-def function(sql, name):
-    return block(sql, f"create or replace function public.{name}(")
+def function(sql, name, args=None):
+    return sql_function(name, sql, args)
 
 
 class Anonymous(unittest.TestCase):
