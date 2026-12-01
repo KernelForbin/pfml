@@ -16,15 +16,11 @@
 
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   var NAMES = { spotify: "Spotify", youtube: "YouTube", soundcloud: "SoundCloud" };
 
   function $(id) { return document.getElementById(id); }
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
   function errText(err) { return (err && err.message) || String(err); }
 
   // A track's length, album and year (round_playlists.py keeps them when it

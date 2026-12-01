@@ -306,6 +306,7 @@
     setTimeout(lift, Math.max(0, SPLASH_MAX_MS - performance.now()));
   })();
 
+  PFML.esc = esc;
   PFML.avatar = avatar;
   PFML.roundOrder = roundOrder;
   PFML.songUrl = songUrl;

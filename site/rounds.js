@@ -22,6 +22,7 @@
 
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   var PFML = window.PFML;
   var avatar = PFML.avatar, reactionGlyph = PFML.reactionGlyph, when = PFML.when,
@@ -53,11 +54,6 @@
 
   /* ---- small helpers ---- */
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
   // "3 tracks": the number and its noun. (app.js's plural() is the noun alone.)
   function counted(n, one, many) { return n + " " + (n === 1 ? one : (many || one + "s")); }
   function api() { return PFML.api; }

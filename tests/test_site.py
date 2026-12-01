@@ -2035,5 +2035,31 @@ class NothingPrivateIsTracked(unittest.TestCase):
         self.assertTrue(key.startswith("sb_publishable_"), "config.js must hold the publishable key only")
 
 
+class SharedHelpers(unittest.TestCase):
+    def test_one_esc_which_every_page_loads_before_its_users(self):
+        # esc() was pasted, byte for byte, into 17 page scripts (found
+        # 2026-11-30). account.js holds the one copy; auth.js loads before
+        # it and keeps its own. Each user takes it from window.PFML, not a
+        # local PFML: four of them declare that below the line, where a
+        # hoisted var would still be undefined.
+        users = []
+        for path in sorted(SITE.glob("*.js")):
+            js = path.read_text(encoding="utf-8")
+            with self.subTest(path.name):
+                if "function esc(" in js:
+                    self.assertIn(path.name, ("account.js", "auth.js"))
+                elif re.search(r"\besc\(", js):
+                    self.assertEqual(len(re.findall(r"^  var esc = window\.PFML\.esc;", js, re.M)), 1)
+                    users.append(path.name)
+        self.assertIn("  PFML.esc = esc;\n", read("account.js"))
+        self.assertGreater(len(users), 10)
+        for page in sorted(SITE.glob("*.html")):
+            srcs = re.findall(r'<script src="([a-z0-9-]+\.js)"', page.read_text(encoding="utf-8"))
+            for src in srcs:
+                if src in users:
+                    with self.subTest(page.name, script=src):
+                        self.assertLess(srcs.index("account.js"), srcs.index(src))
+
+
 if __name__ == "__main__":
     unittest.main()

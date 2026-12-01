@@ -17,6 +17,7 @@
 
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   // now: the earlier one was in the current season; past: an earlier season
   var RULES = {
@@ -204,11 +205,6 @@
 
   /* ---- the gauge ---- */
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
 
   function where(p) {
     var r = data.rounds[p.t.round];

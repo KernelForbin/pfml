@@ -9,14 +9,10 @@
 
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   function $(id) { return document.getElementById(id); }
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
 
   /* ---- comparing text ---- */
 

@@ -26,6 +26,7 @@
 
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   var SCRIPTS = {
     spotify: "https://open.spotify.com/embed/iframe-api/v1",
@@ -37,11 +38,6 @@
   var PHONE_HINT_MS = 2500;     // on a phone, before "Tap ▶ on the video"
   var PREF_KEY = "pfml-player-source";
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
 
   /* ---- loading each service's script, once, when first needed ---- */
 

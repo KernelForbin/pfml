@@ -17,6 +17,7 @@
 
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   var MAX = 280;
   var LIVE_MS = 6000;     // new messages and reactions, while the lounge is open and on screen
@@ -25,11 +26,6 @@
 
   function $(id) { return document.getElementById(id); }
   function api() { return PFML.api; }
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
   function errText(err) { return (err && err.message) || String(err); }
 
   var state = { host: null, round: null, practice: false, status: null, messages: [], timer: 0, ticking: 0, sending: false,

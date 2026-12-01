@@ -21,15 +21,11 @@
 
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   function $(id) { return document.getElementById(id); }
   function api() { return PFML.api; }
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
   function errText(err) { return (err && err.message) || String(err); }
   function when(iso) { return PFML.closes(iso).at; }
   // now.js's in-page "are you sure?", or the browser's own if it didn't load

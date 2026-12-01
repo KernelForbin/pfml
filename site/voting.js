@@ -22,6 +22,7 @@
    nothing here is trusted. */
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   var PFML = window.PFML;
   var NAMES = { spotify: "Spotify", youtube: "YouTube", soundcloud: "SoundCloud" };
@@ -29,11 +30,6 @@
   function $(id) { return document.getElementById(id); }
   function api() { return PFML.api; }
 
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
 
   function errText(err) { return (err && err.message) || String(err); }
 

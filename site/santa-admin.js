@@ -8,14 +8,10 @@
    Home; everyone sees them all once a draw is revealed. */
 (function () {
   "use strict";
+  var esc = window.PFML.esc;   // the one copy, in account.js
 
   function $(id) { return document.getElementById(id); }
   function api() { return PFML.api; }
-  function esc(s) {
-    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
-      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
-    });
-  }
   function errText(err) { return (err && err.message) || String(err); }
   function ask(anchor, text, yes) {
     return window.PFMLAsk ? window.PFMLAsk(anchor, text, yes) : Promise.resolve(window.confirm(text));
