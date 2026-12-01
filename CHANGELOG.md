@@ -1,5 +1,44 @@
 # Changelog
 
+## 2026-11-30 (follow-up 9): the docs, sorted by what they're for
+
+- **Asked:** the review's docs chunk, after the user asked whether its
+  first fixes had removed any bloat (they hadn't). Nothing a member sees
+  changes, except that the features page's counts of lines in the README
+  and CLAUDE.md drop at the next deploy.
+- **CLAUDE.md, 765 lines to 334.** It loads into every session, and had
+  become rules, runbooks, feature summaries and history together. It now
+  holds the rules, and a table saying which part of RUNBOOKS.md to read
+  before which job. One rule is written down for the first time: no
+  player's name, round title or league address in a tracked file.
+- **RUNBOOKS.md, new, 358 lines:** the step-by-step jobs (update the data
+  and its three reviews, prompts on Home, a closed round's playlists) and
+  how to check work (pages in a browser, break-checks, migrations, after a
+  deploy, the security check), moved from CLAUDE.md. The list of live
+  tests is a table there.
+- **The README, 4,813 lines to 4,419.** 37 blocks saying how a feature was
+  checked, rehearsed and switched on (453 lines) moved to a new, frozen
+  HISTORY.md, under the same headings. It gained a Deploy section (the
+  measurements CLAUDE.md held and the README didn't) and one list of what
+  has never been seen for real. Two blocks that sat under the wrong
+  heading moved under their own.
+- **Counted honestly:** the four docs a session might read were 5,578
+  lines (the README and CLAUDE.md) and are 5,658 across four files, so
+  this sorted the text more than it shrank it. What shrank is what loads
+  into every session (765 to 334) and what a session is told to read
+  first: CLAUDE.md used to say "read the README", and now says to read the
+  sections that apply.
+- **Verified:** every backticked term and date in the old CLAUDE.md is
+  still in CLAUDE.md, RUNBOOKS.md or the README; every non-blank line of
+  the old README is in the new one or in HISTORY.md, the same number of
+  times; 305 of 316 "README, X" pointers in the repo resolve to a heading,
+  and the rest are in older CHANGELOG entries, left as written. The suite
+  passes (1,212).
+- **Not done:** the review put the README's diary at about 1,200 lines.
+  The remainder is woven into the paragraphs that say how things work, and
+  needs rewriting section by section. Nothing checks that a "README, X"
+  pointer still resolves.
+
 ## 2026-11-30 (follow-up 8): a publish that checks itself, and keeps what it replaces
 
 - **Found by the review:** the weekly publish could send wrong numbers with
