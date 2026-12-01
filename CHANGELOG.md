@@ -25,8 +25,9 @@
   history like the live one's, the rehearsal on that and on a fresh
   database, and 16 breaks of the SQL each caught; two new tests, with 17
   breaks of the text each caught in a scratch clone; the suite passes
-  (1,178). Not verified: the live database, until the migration is run
-  there.
+  (1,178). Then on the live database, run by the user: the migration
+  showed 1 draw, 19 notes with their draw and none left alone, and the
+  rehearsal passed there, 16 checks.
 
 ## 2026-11-30 (follow-up 6): things the review found untrue, made true
 

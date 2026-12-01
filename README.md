@@ -3323,8 +3323,10 @@ out before they exist):
   twice; the rehearsal passes on that database and on a fresh one; 10
   breaks of the functions and 6 of the migration's placing were each
   caught, and 17 breaks of the text were each caught by
-  `tests/test_santa.py`. Not checked: the migration on the live database,
-  which only the user can run.
+  `tests/test_santa.py`. Then on the live database, run by the user the
+  same day: the migration showed 1 draw, 19 notes with their draw and none
+  left alone (the real draw's 19 givers), and the rehearsal passed there,
+  16 checks; `tests/test_live_santa.py` passes after it.
 - **Caught by the live rehearsal:** Supabase's `auth.users.email` is
   `varchar(255)`, and `santa_take_out` returned it where `text` was
   promised; the local harness had it as `text`, so passed. Fixed with a
