@@ -1,7 +1,7 @@
 """Taste twins on profiles, From the vault on Home, and the round recap
-(README, Profiles; From the vault; Results by round, Recap). The build
-side runs on made-up seasons; the page side is pinned as text and was
-checked in a browser against the real data."""
+(README, The top bar, profiles and the inbox; From the vault; Results by
+round, Recap). The build side runs on made-up seasons; the page side is
+pinned as text and was checked in a browser against the real data."""
 import json
 import re
 import unittest

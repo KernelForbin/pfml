@@ -1,8 +1,8 @@
 """Listening on the round page (asked 2026-10-26): a closed site round's
 playlists, tracks and player live on its round page (listen.js), for good,
 not on the Submit page until the next round opens. The browser code isn't
-run here (no Node); README, Listening on the round page, says how it was
-checked in a browser."""
+run here (no Node); HISTORY.md, Listening on the round page, says how it
+was checked in a browser."""
 import unittest
 
 from support import ROOT
