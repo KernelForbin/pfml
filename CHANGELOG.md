@@ -30,8 +30,8 @@
   400 with 404 in the body). The whole publish rehearsed on the real data,
   building into a temp copy and sending nothing: no warnings, 12 files in
   order, 18 of 21 backup files identical to the bucket's. The suite passes
-  (1,212, after the rebase onto follow-up 7). **No real publish has run through this yet.** README, Publish
-  checks, lists what it still doesn't do.
+  (1,212, after the rebase onto follow-up 7). The first real publish through it ran the same day, clean
+  (README, Publish checks, which also lists what it still doesn't do).
 
 ## 2026-11-30 (follow-up 7): a thrown-away Secret Santa draw takes only its own notes
 

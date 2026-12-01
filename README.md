@@ -802,9 +802,12 @@ identical and not re-sent, the 3 new ones to add, none to keep a copy of.
 
 **Checked:** `tests/test_export_checks.py` and `tests/test_publish.py`
 (made-up seasons, a stand-in for the two buckets, a faked `urlopen`);
-23 breaks of the new code in a scratch clone, each caught. **Not done:**
-no real publish has run through it yet; the first one will add the 3 new
-backup files. The uploads still aren't one transaction, so members can
+23 breaks of the new code in a scratch clone, each caught. The first real
+publish through it (2026-11-30, the data unchanged) went through with no
+warning: 12 files to members with `index.json` last, the 3 new backup
+files added, and afterwards every file in both buckets read back
+byte-for-byte the same as the local one. **Not done:**
+the uploads still aren't one transaction, so members can
 see new season files beside an old `index.json` for the seconds a publish
 takes. The hand-kept files still live in `site/data` beside built ones.
 A new file `build.py` writes has to be added to `publish.SITE_FILES` (a
