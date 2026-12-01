@@ -175,7 +175,7 @@
 
   function boot() {
     var box = $("cmSanta");
-    if (!box || !PFML.member || PFML.member.role !== "admin" || typeof PFML.api.santaDraws !== "function") return;
+    if (!box || !PFML.member || PFML.member.role !== "admin") return;
     box.addEventListener("submit", onDraw);
     box.addEventListener("click", onList);
     box.addEventListener("change", onList);

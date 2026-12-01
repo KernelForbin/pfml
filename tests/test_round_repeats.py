@@ -185,7 +185,7 @@ class PageWiring(unittest.TestCase):
         self.assertIn("checkRound(p, key);", self.body("function gaugeFor(p, about) {"))
         check = self.body("function checkRound(p, key) {")
         # a round can turn the check off (its repeat rule)
-        self.assertIn("if (!r || !isOpen(r) || ruleOf(r) === \"off\" || typeof api().roundRepeats !== \"function\") return;", check)
+        self.assertIn("if (!r || !isOpen(r) || ruleOf(r) === \"off\") return;", check)
         self.assertIn("if (gaugeKey !== key || !found) return;\n      showRepeats(found);", check)
 
     def test_the_gauge_counts_what_the_round_check_found(self):

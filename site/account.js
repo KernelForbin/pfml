@@ -145,11 +145,10 @@
   }
 
   // The strip under the top bar on every page while a season is paused or
-  // has a pause coming: when, until when, and what still works. Without
-  // the database function (before its migration), nothing.
+  // has a pause coming: when, until when, and what still works.
   function renderPauseStrip() {
     var api_ = PFML.api;
-    if (!api_ || typeof api_.pauses !== "function" || document.querySelector(".pause-strip")) return;
+    if (document.querySelector(".pause-strip")) return;
     api_.pauses().then(function (rows) {
       if (!rows.length || document.querySelector(".pause-strip")) return;
       var until = function (p) { return p.resume_at ? "until " + closes(p.resume_at).at : "until the commissioners resume it"; };
@@ -175,9 +174,7 @@
   // finished round (index.json). Null when neither says.
   function seasonPlayers(seasonKey) {
     var api_ = PFML.api;
-    var roster = typeof api_.seasonRoster === "function"
-      ? api_.seasonRoster(seasonKey).catch(function (err) { console.error(err); return []; })
-      : Promise.resolve([]);
+    var roster = api_.seasonRoster(seasonKey).catch(function (err) { console.error(err); return []; });
     return roster.then(function (list) {
       if (list && list.length) return list;
       return PFML.loadJSON("index.json").then(function (index) {
@@ -191,7 +188,7 @@
   // round, [{id, role, joined}], or null for a round outside a season set up
   // on the site, where everyone is a DJ as before.
   function roundRoster(r) {
-    if (!r || typeof PFML.api.roundRoster !== "function") return Promise.resolve(null);
+    if (!r) return Promise.resolve(null);
     return PFML.api.roundRoster(r.id).then(function (rows) {
       return rows && rows.length ? rows.map(function (x) { return { id: x.competitor_id, role: x.role, joined: x.joined }; }) : null;
     });
@@ -739,7 +736,7 @@
       api().inboxSeenAt().catch(function () { return undefined; }),
       // notes from the site itself (Secret Santa); none before the
       // database has them
-      typeof api().myMessages === "function" ? api().myMessages().catch(function () { return []; }) : []
+      api().myMessages().catch(function () { return []; })
     ]).then(function (res) {
       var items = res[0].reactions.map(function (r) {
         return { kind: "reaction", commentId: r.comment_id, userId: r.user_id, at: r.created_at, reaction: r.reaction };

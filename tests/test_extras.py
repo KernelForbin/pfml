@@ -183,7 +183,7 @@ class ThePages(unittest.TestCase):
         blocked = js_body(self.submit, "function blockedBy(found) {")
         self.assertIn('rule === "block_artist" ? ["track", "version", "song", "artist"] : rule === "block_song" ? ["track", "version", "song"] : [];', blocked)
         send = js_body(self.submit, "function send(ev) {")
-        self.assertIn('var blocking = ruleOf(r).indexOf("block") === 0 && typeof api().submitDescribed === "function";', send)
+        self.assertIn('var blocking = ruleOf(r).indexOf("block") === 0;', send)
         self.assertIn("? fp.then(function (f) { return api().submitDescribed(r.id, p.platform, p.track, f || { song: \"\", names: [], text: \"\" }); })", send)
 
     def test_notes_on_the_page(self):

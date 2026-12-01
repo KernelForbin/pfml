@@ -346,7 +346,7 @@ class ThePages(unittest.TestCase):
 
     def test_the_inbox_takes_notes_from_the_site(self):
         account = read(SITE / "account.js")
-        self.assertIn('typeof api().myMessages === "function" ? api().myMessages().catch(function () { return []; }) : []', account)
+        self.assertIn("api().myMessages().catch(function () { return []; })", account)
         note = js_body(account, "function messageHtml(item, fresh) {")
         self.assertIn("esc(item.body)", note)
         # a link only to a page of the site, never wherever a row says
@@ -357,7 +357,7 @@ class ThePages(unittest.TestCase):
         self.assertIn('<section class="shell block" id="cmSanta" data-panel="people" hidden></section>', html)
         admin = read(SITE / "santa-admin.js")
         boot = js_body(admin, "function boot() {")
-        self.assertIn('if (!box || !PFML.member || PFML.member.role !== "admin" || typeof PFML.api.santaDraws !== "function") return;', boot)
+        self.assertIn('if (!box || !PFML.member || PFML.member.role !== "admin") return;', boot)
         # a dry run unless the admin says otherwise, and asked first either way
         self.assertIn('<input type="checkbox" name="dry" checked>', admin)
         draw = js_body(admin, "function onDraw(ev) {")

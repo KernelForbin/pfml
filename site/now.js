@@ -88,7 +88,6 @@
     var box = $("cmNow");
     if (!box) return;
     box.hidden = false;
-    if (typeof api().pauses !== "function") { box.innerHTML = ""; return; }
     var lives = ctx.seasons.map(function (s) { return liveRound(s.key); }).filter(Boolean);
     Promise.all([
       soft(api().pauses(), []),

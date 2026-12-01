@@ -153,10 +153,6 @@
     // Inside the chain, so any failure lands in the catch below and says
     // so, instead of the page sitting at "Loading the round." for good.
     return Promise.resolve().then(function () {
-      // a browser still holding an auth.js from before the Submit page
-      if (typeof api().siteRounds !== "function") {
-        throw new Error("part of the site is still the version from before an update. Reload the page.");
-      }
       return api().siteRounds();
     }).then(function (rounds) {
       state.rounds = rounds || [];
@@ -267,7 +263,7 @@
   // rounds vote here); a DJ until submissions close, with no track in, and
   // a Spectator until voting does. The database holds the same rules.
   function sitOutHtml(r, open) {
-    if (!r || !r.votes_on_site || !PFML.member || typeof api().askSitOut !== "function") return "";
+    if (!r || !r.votes_on_site || !PFML.member) return "";
     var phase = PFML.roundPhase(r), status = sitting(r);
     var dj = state.role !== "spectator";
     if (r === state.round && (dj ? !(phase === "upcoming" || open) || state.mine.length : phase === "finished")) return "";
@@ -324,7 +320,6 @@
   // the site, less its Spectators this round (listed on their own), else
   // everyone with a track in the season's latest finished round.
   function renderWho(r, open) {
-    if (typeof api().roundSubmitters !== "function") { trackCount(r, open); return; }
     Promise.all([api().roundSubmitters(r.id), api().people(), PFML.roundDJs(r), PFML.roundRoster(r), PFML.seasonPlayers(r.season_key)]).then(function (res) {
       if (state.round !== r) return;
       var players = res[2];
@@ -601,7 +596,7 @@
   function checkRound(p, key) {
     var r = state.round;
     // a round can turn the check off
-    if (!r || !isOpen(r) || ruleOf(r) === "off" || typeof api().roundRepeats !== "function") return;
+    if (!r || !isOpen(r) || ruleOf(r) === "off") return;
     showRepeats("checking");
     state.fp.promise.then(function (fp) {
       if (gaugeKey !== key) return null;
@@ -652,7 +647,6 @@
   // Saves the fingerprint of the caller's own track, so picks after it are
   // checked against it. Best effort: the submission stands either way.
   function describe(r, p, fpPromise) {
-    if (typeof api().describeSubmission !== "function") return;
     fpPromise.then(function (fp) {
       return api().describeSubmission(r.id, p.platform, p.track, fp);
     }).catch(function (err) { console.error(err); });
@@ -661,7 +655,7 @@
   // A track sent before the round check existed, or from a page that was out
   // of date, has no fingerprint yet: its owner's next visit adds one.
   function describeIfMissing(r, mine) {
-    if (!r || !mine.length || !isOpen(r) || typeof api().mySubmissionDescribed !== "function") return;
+    if (!r || !mine.length || !isOpen(r)) return;
     // false while any of the reader's tracks has no description
     api().mySubmissionDescribed(r.id).then(function (done) {
       if (done === false) mine.forEach(function (m) { describe(r, m, fingerprintOf(m)); });
@@ -816,7 +810,7 @@
     var inVoting = noteSwitchOn($("subNoteSwitch").querySelector(".sub-note-switch"));
     // a round that blocks repeats checks the track as it goes in, so it
     // goes with its description; any other sends it, then describes it
-    var blocking = ruleOf(r).indexOf("block") === 0 && typeof api().submitDescribed === "function";
+    var blocking = ruleOf(r).indexOf("block") === 0;
     var sending = blocking
       ? fp.then(function (f) { return api().submitDescribed(r.id, p.platform, p.track, f || { song: "", names: [], text: "" }); })
       : api().submitTrack(r.id, p.platform, p.track);

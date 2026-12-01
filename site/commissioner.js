@@ -431,7 +431,6 @@
   // its own; one that can't load is left out.
   function renderLeagueStatus() {
     var api_ = api();
-    if (typeof api_.adminInviteStatus !== "function") return;
     var season = state.index && state.index.seasons.filter(function (s) { return s.key === state.index.currentSeason; })[0];
     var players = season && season.activePlayers || [];
     function soft(p) { return p.catch(function (err) { console.error(err); return null; }); }
@@ -497,7 +496,6 @@
   var log = { last: null, loaded: false };
   function renderLog(more) {
     if (!more && currentTab() !== "log") { log.loaded = false; return; }
-    if (typeof api().activityLog !== "function") return;
     api().activityLog(more ? log.last : null, 50).then(function (rows) {
       var html = rows.map(function (x) {
         return "<li><span>" + esc(x.action) + "</span><small>" + esc(x.who) + " · " +

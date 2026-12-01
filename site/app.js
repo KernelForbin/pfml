@@ -358,7 +358,7 @@
   var ANNOUNCE_DAYS = 7;
   function renderAnnouncements() {
     var box = $("announceBox");
-    if (!box || typeof PFML.api.announcements !== "function") return;
+    if (!box) return;
     Promise.all([PFML.api.announcements(), PFML.api.people()]).then(function (res) {
       var since = Date.now() - ANNOUNCE_DAYS * 864e5;
       // one scheduled for later (README, Commissioner tools) waits for its
@@ -397,7 +397,7 @@
 
   function liveLook() {
     var box = $("liveBox");
-    if (!box || typeof PFML.api.roomPeek !== "function") return;
+    if (!box) return;
     clearTimeout(live.look);
     // one look at a time; it looks again when the page is back in view
     if (document.hidden || live.busy) return;
@@ -522,7 +522,7 @@
   // has a tile; any other draw keeps a card of its own above, the same line.
   function renderSanta() {
     var box = $("santa");
-    if (!box || typeof PFML.api.santaStatus !== "function") return;
+    if (!box) return;
     PFML.api.santaStatus().then(function (status) {
       if (!status.length) return;
       var open = status.filter(function (s) { return !s.revealed_at && s.mine; });
@@ -687,7 +687,6 @@
   // index.json activePlayers, built from the latest finished round). Who,
   // never which track; the Submit page shows names.
   function bannerCount(round) {
-    if (typeof PFML.api.roundSubmitters !== "function") return;
     Promise.all([PFML.roundDJs(round), PFML.api.roundSubmitters(round.id)]).then(function (res) {
       var players = res[0];
       if (!players || !players.length) return;
@@ -811,11 +810,10 @@
 
   // Prompt rotation (README, Commissioner tools): a round's winner writes
   // the prompt two rounds on. While it's their turn, Home asks them for it,
-  // and a commissioner approves it before it shows. Nothing for anyone else,
-  // or before the database has the function.
+  // and a commissioner approves it before it shows. Nothing for anyone else.
   function renderPromptTurns() {
     var box = $("promptTurnBox");
-    if (!box || typeof PFML.api.myPromptTurns !== "function") return;
+    if (!box) return;
     PFML.api.myPromptTurns().then(function (turns) {
       if (!turns.length) { box.hidden = true; box.innerHTML = ""; return; }
       box.innerHTML = turns.map(function (t, i) {

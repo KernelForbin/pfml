@@ -248,7 +248,6 @@ class WhoIsIn(unittest.TestCase):
 
     def test_without_the_list_or_the_function_it_still_counts_tracks(self):
         who = self.body(self.js, "function renderWho(r, open) {")
-        self.assertIn('if (typeof api().roundSubmitters !== "function") { trackCount(r, open); return; }', who)
         self.assertIn("if (!players) { trackCount(r, open); return; }", who)
         self.assertIn(".catch(function (err) { console.error(err); trackCount(r, open); });", who)
 

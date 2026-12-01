@@ -743,11 +743,6 @@
     $("ttMine").addEventListener("click", onMine);
     $("ttAddForm").addEventListener("submit", find);
     $("ttRecent").addEventListener("click", onRecent);
-    // a browser still holding an auth.js from before the room
-    if (typeof api().roomHere !== "function") {
-      $("ttLine").textContent = "Part of the site is still the version from before an update. Reload the page.";
-      return;
-    }
     loadNames().then(refresh);
     loadLibrary();
     api().roomWatch(refresh, function (on) { live = on; schedule(); });

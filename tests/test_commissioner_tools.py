@@ -299,7 +299,7 @@ class MembersSeeIt(unittest.TestCase):
     def test_sitting_out_on_the_submit_page(self):
         submit = read(SITE / "submit.js")
         self.assertIn('api().askSitOut(row.getAttribute("data-sitout"), row.getAttribute("data-on") === "1")', js_body(submit, "function onSitOut(ev) {"))
-        self.assertIn('if (!r || !r.votes_on_site || !PFML.member || typeof api().askSitOut !== "function") return "";',
+        self.assertIn('if (!r || !r.votes_on_site || !PFML.member) return "";',
                       js_body(submit, "function sitOutHtml(r, open) {"))
 
     def test_a_winner_writes_the_prompt_on_home(self):
