@@ -35,8 +35,6 @@ class ThePage(unittest.TestCase):
         account = (SITE / "account.js").read_text(encoding="utf-8")
         self.assertIn("'<a class=\"acct-item\" href=\"round?demo=1\" id=\"acctDemo\" hidden>Round demo</a>' +", account)
         self.assertIn('$("acctDemo").hidden = member.role !== "admin";', account)
-        css = (SITE / "style.css").read_text(encoding="utf-8")
-        self.assertIn(".acct-item[hidden] { display: none; }", css)
 
     def test_it_does_nothing_without_demo_1(self):
         start = DEMO.index('"use strict";')

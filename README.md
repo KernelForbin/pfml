@@ -911,8 +911,8 @@ tokens name what used to be hard-coded:
   the Home banner, table header rows and the Daily Double badge.
 - **`--on-metal`** is the text on gold, silver and bronze place badges, which
   is dark in both modes.
-- **`--topbar`, `--glass` and `--edge`** replace the see-through light fills
-  and dashed borders.
+- **`--topbar` and `--edge`** replace the see-through light fills and
+  dashed borders.
 
 In light mode every token equals what the rules used before, and a test
 holds that, so light mode looks exactly as it did.

@@ -66,7 +66,7 @@ class Behaviour(unittest.TestCase):
     def test_the_note_under_the_player_promises_only_what_holds(self):
         # the user's call, 2026-10-26: "with the phone locked, use the
         # playlists" didn't hold, and the Spotify sign-in line went too
-        note = re.search(r'<p class="rp-note">(.*?)</p>', self.js).group(1)
+        note = re.search(r'<p class="rp-fineprint">(.*?)</p>', self.js).group(1)
         self.assertEqual(note, "Keeps going while this page is open and the screen is on.")
 
     def test_a_phone_is_told_to_tap_the_video_not_given_the_cover(self):
@@ -113,18 +113,6 @@ class Behaviour(unittest.TestCase):
         for fn in ("readPref", "writePref"):
             body = self.js.split(f"function {fn}(", 1)[1].split("\n  }\n", 1)[0]
             self.assertIn("try {", body, fn)
-
-    def test_boxes_it_hides_really_hide(self):
-        # The emoji search lesson (RUNBOOKS.md): a class that sets display
-        # beats [hidden] unless [hidden] is restated for it.
-        css = re.sub(r"/\*.*?\*/", "", read("style.css"), flags=re.S)
-        hidden_classes = re.findall(r'class="([\w -]+)"[^>]*\bhidden\b', self.js)
-        self.assertTrue(hidden_classes)
-        for cls in {c.split()[-1] for c in hidden_classes}:
-            with self.subTest(cls):
-                sets_display = re.search(r"\." + cls + r"\s*\{[^}]*display\s*:", css)
-                if sets_display:
-                    self.assertRegex(css, r"\." + cls + r"\[hidden\]\s*\{\s*display:\s*none")
 
 
 if __name__ == "__main__":

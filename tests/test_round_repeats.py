@@ -219,10 +219,6 @@ class PageWiring(unittest.TestCase):
         self.assertIn('return hit ? fpOf(hit.title, String(hit.artist || "").split(", "), text) : fpOf("", [], text);', fp)
         self.assertNotIn("about.artists, text", fp)
 
-    def test_the_box_really_hides(self):
-        css = re.sub(r"/\*.*?\*/", "", read(SITE / "style.css"), flags=re.S)
-        self.assertRegex(css, r"\.sub-repeats\[hidden\]\s*\{\s*display:\s*none")
-
 
 if __name__ == "__main__":
     unittest.main()

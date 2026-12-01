@@ -56,7 +56,6 @@ ROOT = Path(__file__).resolve().parent.parent
 OVERRIDES = ROOT / "data" / "playlist_overrides.json"
 
 
-
 class ApiError(Exception):
     pass
 

@@ -164,10 +164,6 @@ class SubmitPage(unittest.TestCase):
                 self.assertEqual(rx.search(url).group(1), vid)
         self.assertIsNone(rx.search("https://www.youtube.com/@annaash"))
 
-    def test_the_pick_list_really_hides(self):
-        css = re.sub(r"/\*.*?\*/", "", read("style.css"), flags=re.S)
-        self.assertRegex(css, r"\.rc-pick\[hidden\]\s*\{\s*display:\s*none")
-
 
 if __name__ == "__main__":
     unittest.main()

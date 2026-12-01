@@ -691,19 +691,15 @@ class AccountCorner(unittest.TestCase):
         self.assertIn('rpc("mark_inbox_seen")', auth)
         self.assertIn("inboxSeenAt().catch(", read("account.js"), "a missing column costs the count, not the inbox")
 
-    def test_popovers_hide_despite_their_display_rules(self):
+    def test_the_hidden_attribute_always_hides(self):
         # The emoji search lesson: a class with its own display beats the
-        # hidden attribute unless [hidden] is restated for it.
+        # hidden attribute. It was restated class by class, 30 times, with
+        # a test per page, and one element was still missed (2026-11-30).
+        # One rule now wins everywhere, so the pages just set .hidden.
         css = read("style.css")
-        js = read("account.js")
-        toggled = set(re.findall(r'\$\("(\w+)"\)\.hidden =|(\w+)\.hidden =', js))
-        self.assertTrue(toggled, "account.js shows and hides its popovers with hidden")
-        for sel in (".acct-badge", ".acct-pop"):
-            with self.subTest(sel):
-                if any(re.search(r"(^|[\s;])display\s*:", b) for b in css_rules(css, sel)):
-                    self.assertTrue(any("display: none" in b for b in css_rules(css, sel + "[hidden]")),
-                                    f"{sel} sets display, so {sel}[hidden] must say display: none")
+        self.assertEqual([b.strip() for b in css_rules(css, "[hidden]")], ["display: none !important;"])
         self.assertTrue(any("display" in b for b in css_rules(css, ".acct-pop")), "the popovers are flex boxes")
+        self.assertTrue(any("display" in b for b in css_rules(css, ".season-menu")))
 
 
 class InboxLinks(unittest.TestCase):
@@ -885,11 +881,6 @@ class HeaderNav(unittest.TestCase):
         self.assertIn("var shownKey = onSeason ? activeKey : index.currentSeason", pick)
         self.assertIn("index.seasons.slice().reverse().map", pick)
         self.assertIn('ev.key === "Escape"', pick)
-
-    def test_menu_hides_despite_its_display_rule(self):
-        css = read("style.css")
-        self.assertTrue(any("display" in b for b in css_rules(css, ".season-menu")))
-        self.assertTrue(any("display: none" in b for b in css_rules(css, ".season-menu[hidden]")))
 
     def test_all_time_page_order(self):
         # League Highlights, then All-time standings, then the comments
@@ -1370,8 +1361,6 @@ class FeaturesPageWhatsNew(unittest.TestCase):
             self.assertNotIn(needle, home)
         self.assertNotIn("renderFeaturesButton", read("app.js"))
         css = re.sub(r"/\*.*?\*/", "", read("style.css"), flags=re.S)
-        self.assertRegex(css, r"\.feat-new\[hidden\]\s*\{\s*display:\s*none")
-        self.assertRegex(css, r"\.acct-dot\[hidden\]\s*\{\s*display:\s*none")
         self.assertNotIn(".feat-btn", css)
 
     def test_only_what_an_ordinary_member_sees(self):
@@ -1853,6 +1842,15 @@ class Translations(unittest.TestCase):
         self.assertTrue(css_rules(css, ".tr"))
         self.assertTrue(any("display: block" in b for b in css_rules(css, ".tr")))
         self.assertTrue(any("display: block" in b for b in css_rules(css, ".tr-label")))
+
+    def test_the_note_band_has_its_class_to_itself(self):
+        # the player's small print shared .rp-note, and its rule, later in
+        # the file, won: every submitter note showed small, muted and capped
+        # at 64 characters wide (found 2026-11-30)
+        rules = css_rules(read("style.css"), ".rp-note")
+        self.assertEqual(len(rules), 1)
+        self.assertIn("font-size: 0.98rem", rules[0])
+        self.assertNotIn("rp-note", read("player.js"))
 
 
 class PickerClosesCleanly(unittest.TestCase):

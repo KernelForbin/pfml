@@ -279,7 +279,6 @@ class LiveNowOnHome(unittest.TestCase):
             '<div class="shell home-top">\n    <div class="live-now" id="liveBox" hidden></div>\n  </div>'))
         self.assertIn("initLive();", js_body(self.app, "function initHome() {"))
         css = re.sub(r"/\*.*?\*/", "", read(SITE / "style.css"), flags=re.S)
-        self.assertRegex(css, r"\.live-now\[hidden\], \.live-card\[hidden\]\s*\{\s*display:\s*none")
         self.assertRegex(css, r"\.home-top\s*\{[^}]*display:\s*flex;[^}]*flex-wrap:\s*wrap")
         # the pill stays put beside What's new; the card opens on a line of its own
         self.assertRegex(css, r"\.live-now\s*\{\s*display:\s*contents;\s*\}")

@@ -223,9 +223,7 @@ class ThePages(unittest.TestCase):
         self.assertIn("if last > now() - interval '6 hours' then", MIG)
 
     def test_a_hidden_form_stays_hidden(self):
-        # .sub-admin-form's display would beat the hidden attribute (RUNBOOKS.md)
         self.assertIn("'<form class=\"sub-admin-form cn-resume-form\" data-act=\"set-resume\" hidden novalidate>'", self.now)
-        self.assertIn(".cn-resume-form[hidden] { display: none; }", self.css)
 
     def test_invite_links_from_the_page(self):
         status = js_body(self.cm, "function renderLeagueStatus() {")

@@ -160,9 +160,6 @@ class ThePages(unittest.TestCase):
         pick = js_body(self.submit, "function setPick(p, about) {")
         self.assertTrue(pick.lstrip().split("\n", 1)[1].lstrip().startswith(
             "if (p && state.round && servicesOf(state.round).indexOf(p.platform) === -1) {"))
-        # a hidden button has to actually vanish (its CSS gives it a display)
-        css = re.sub(r"/\*.*?\*/", "", read(SITE / "style.css"), flags=re.S)
-        self.assertRegex(css, r"\.sub-svc\[hidden\]\s*\{\s*display:\s*none")
 
     def test_a_refused_service_keeps_its_message_and_the_round_says_what_it_takes(self):
         # found in the browser: the usual "check the player" line replaced

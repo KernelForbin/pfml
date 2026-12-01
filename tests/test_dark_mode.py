@@ -81,7 +81,6 @@ class Palette(unittest.TestCase):
         self.assertEqual(t["--on-inverse"], t["--paper"])
         self.assertEqual(t["--on-metal"], t["--ink"])
         self.assertEqual(t["--topbar"], "rgba(248, 249, 250, 0.86)")
-        self.assertEqual(t["--glass"], "rgba(248, 249, 250, 0.55)")
 
     def test_it_is_a_choice_and_light_by_default(self):
         # the user's call (2026-10-24): never from the device setting

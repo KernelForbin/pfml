@@ -507,8 +507,6 @@ class Database(unittest.TestCase):
         js = (ROOT / "site" / "listen.js").read_text(encoding="utf-8")
         self.assertIn("https://open.spotify.com/playlist/", js)
         self.assertIn("https://www.youtube.com/playlist?list=", js)
-        css = re.sub(r"/\*.*?\*/", "", (ROOT / "site" / "style.css").read_text(encoding="utf-8"), flags=re.S)
-        self.assertRegex(css, r"\.sub-playlists\[hidden\]\s*\{\s*display:\s*none")
 
 
 if __name__ == "__main__":

@@ -182,14 +182,6 @@ class PageCode(unittest.TestCase):
             with self.subTest(path.name):
                 self.assertNotRegex(read(path), r"(?i)placeholder['’]s note|in its note|Music League notes?\b")
 
-    def test_boxes_the_code_hides_really_hide(self):
-        # The emoji search lesson (RUNBOOKS.md): a class that sets display
-        # beats [hidden] unless [hidden] is restated for it.
-        css = re.sub(r"/\*.*?\*/", "", read(SITE / "style.css"), flags=re.S)
-        for cls in ("sub-embed", "sub-actions"):
-            with self.subTest(cls):
-                self.assertRegex(css, r"\." + cls + r"\[hidden\]\s*\{\s*display:\s*none")
-
 
 class WhoIsIn(unittest.TestCase):
     """x/20 submitted, and who has and hasn't (the user's call, 2026-10-23):
@@ -333,8 +325,6 @@ class RoundOrder(unittest.TestCase):
     def test_the_buttons(self):
         self.assertIn("'<div class=\"sub-order\" id=\"lnOrder\" hidden>' +", self.listen)
         self.assertIn("'<button type=\"button\" class=\"sub-btn sub-btn-quiet\" id=\"lnOriginal\" hidden>Original order</button>' +", self.listen)
-        css = re.sub(r"/\*.*?\*/", "", read(SITE / "style.css"), flags=re.S)
-        self.assertRegex(css, r"\.sub-order\[hidden\], \.sub-order \.sub-btn\[hidden\] \{ display: none; \}")
 
 
 if __name__ == "__main__":

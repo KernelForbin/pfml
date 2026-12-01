@@ -103,10 +103,6 @@ class Page(unittest.TestCase):
         self.assertIn("if (looksLikeLink(text)) {", on_type)
         self.assertIn("parseLink(text)", on_type)
 
-    def test_the_results_list_really_hides(self):
-        css = re.sub(r"/\*.*?\*/", "", read(SITE / "style.css"), flags=re.S)
-        self.assertRegex(css, r"\.sub-results\[hidden\]\s*\{\s*display:\s*none")
-
 
 if __name__ == "__main__":
     unittest.main()

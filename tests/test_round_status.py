@@ -197,10 +197,6 @@ class GetTheApp(unittest.TestCase):
         self.assertIn('<button type="button" class="acct-item" id="acctInstall" hidden>Add to home screen</button>', build)
         self.assertIn('$("acctGet").addEventListener("click", addToHomeScreen);', build)
         self.assertIn('$("acctInstall").addEventListener("click", addToHomeScreen);', build)
-        css = re.sub(r"/\*.*?\*/", "", read("style.css"), flags=re.S)
-        self.assertRegex(css, r"\.acct-get\[hidden\]\s*\{\s*display:\s*none")
-        # .acct-item sets display: block, which beats [hidden] on its own
-        self.assertRegex(css, r"\.acct-item\[hidden\]\s*\{\s*display:\s*none")
 
 
 class HomeBanner(unittest.TestCase):
