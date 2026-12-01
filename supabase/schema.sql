@@ -7310,6 +7310,13 @@ create table if not exists public.member_messages (
 );
 create index if not exists member_messages_user on public.member_messages (user_id, created_at desc);
 
+-- A Secret Santa note's draw (2026-11-30): thrown away, the draw takes its own
+-- notes and nobody else's. Notes were once found by the draw's label, which
+-- two draws can share; supabase/migrations/2026-11-30_secret_santa_wipe_by_draw.sql
+-- adds the same to the live project.
+alter table public.member_messages add column if not exists draw_id text
+  references public.santa_draws (id) on delete cascade;
+
 alter table public.santa_draws     enable row level security;
 alter table public.santa_pairs     enable row level security;
 alter table public.member_messages enable row level security;
@@ -7363,8 +7370,8 @@ begin
   note := 'Names have been drawn for ' || btrim(p_label) || '. See who you''re picking a song for on PFML.'
           || ' In visible, pre-voting comments, simply say "A gift for ____." No more context needed.'
           || case when p_dry then ' (A dry run: nobody else was told.)' else '' end;
-  insert into public.member_messages (user_id, kind, body, link)
-  select s.giver, 'santa', note, './#santa' from public.santa_pairs s
+  insert into public.member_messages (user_id, kind, body, link, draw_id)
+  select s.giver, 'santa', note, './#santa', p_draw from public.santa_pairs s
    where s.draw_id = p_draw and (not p_dry or s.giver = p_by);
   perform public.site_notify(s.giver, 'santa', 'PFML', note) from public.santa_pairs s
    where s.draw_id = p_draw and (not p_dry or s.giver = p_by);
@@ -7449,7 +7456,7 @@ begin
   if tell then
     note := 'There''s been a change to the Secret Santa drawing for ' || d.label || '. See who you''re picking a song for now on PFML.'
             || ' In visible, pre-voting comments, simply say "A gift for ____." No more context needed.';
-    insert into public.member_messages (user_id, kind, body, link) values (p_giver, 'santa', note, './#santa');
+    insert into public.member_messages (user_id, kind, body, link, draw_id) values (p_giver, 'santa', note, './#santa', p_draw);
     perform public.site_notify(p_giver, 'santa', 'PFML', note);
   end if;
   return query select case when tell then (select u.email::text from auth.users u where u.id = p_giver) end, d.label, d.dry_run;
@@ -7497,23 +7504,15 @@ begin
 end;
 $$;
 
--- Throws a draw away (a dry run, or one to make again), and the inbox notes
--- it left: found by how santa_save and santa_take_out open them, and by how
--- they opened them before 2026-11-30 ("Your Secret Santa for ...").
+-- Throws a draw away (a dry run, or one to make again). Its pairs and the
+-- inbox notes it left go with it, each tied to it by the draw's id (on
+-- delete cascade): never found by the label, which two draws can share.
 create or replace function public.santa_wipe(p_draw text)
 returns void language plpgsql security definer set search_path = public as $$
-declare
-  l text;
 begin
   if not public.is_admin() then raise exception 'Only the admin can throw a draw away.'; end if;
-  delete from public.santa_draws where id = p_draw returning label into l;
+  delete from public.santa_draws where id = p_draw;
   if not found then raise exception 'That draw is gone.'; end if;
-  delete from public.member_messages m
-   where m.kind = 'santa'
-     and exists (select 1 from unnest(array['Names have been drawn for ' || l || '. ',
-                                            'There''s been a change to the Secret Santa drawing for ' || l || '. ',
-                                            'Your Secret Santa for ' || l || ' ']) p
-                  where left(m.body, char_length(p)) = p);
 end;
 $$;
 

@@ -1,11 +1,12 @@
 -- A rehearsal of Secret Santa's database side, run by the real database and
 -- then undone: nothing it does is kept, and nobody is told anything. Run it
 -- in the Supabase SQL Editor after
--- supabase/migrations/2026-11-28_secret_santa.sql (README, Secret Santa). It
--- always ends in an error, on purpose, because an error rolls everything
--- back:
+-- supabase/migrations/2026-11-28_secret_santa.sql and what followed it, the
+-- newest being 2026-11-30_secret_santa_wipe_by_draw.sql (README, Secret
+-- Santa). It always ends in an error, on purpose, because an error rolls
+-- everything back:
 --
---   "Rehearsal passed: 15 checks held. Nothing was kept."  every rule held
+--   "Rehearsal passed: 16 checks held. Nothing was kept."  every rule held
 --   "Rehearsal FAILED: ..."                               says which didn't
 --
 -- It plays the admin (A) and the first four members who are neither admin
@@ -131,9 +132,11 @@ begin
   execute 'set local role service_role';
   checks := checks + 1;
 
-  -- 6. A member's boxes: the real draw's only, never the dry run's.
-  if (select count(*) from public.santa_box(b)) <> 1 or (select draw_id from public.santa_box(b)) <> 'rehearsal-real'
-     or (select count(*) from public.santa_box(a)) <> 2 then
+  -- 6. A member's boxes: the real draw's only, never the dry run's. (Only
+  --    this rehearsal's draws are counted: the league's own are there too.)
+  if (select count(*) from public.santa_box(b) where draw_id like 'rehearsal-%') <> 1
+     or (select draw_id from public.santa_box(b) where draw_id like 'rehearsal-%') <> 'rehearsal-real'
+     or (select count(*) from public.santa_box(a) where draw_id like 'rehearsal-%') <> 2 then
     raise exception 'Rehearsal FAILED: santa_box handed out the wrong boxes';
   end if;
   execute 'reset role';
@@ -144,7 +147,8 @@ begin
   perform set_config('request.jwt.claim.sub', b::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', b, 'role', 'authenticated')::text, true);
   execute 'set local role authenticated';
-  if (select count(*) from public.santa_status()) <> 1 or not (select mine from public.santa_status() where draw_id = 'rehearsal-real') then
+  if (select count(*) from public.santa_status() where draw_id like 'rehearsal-%') <> 1
+     or not (select mine from public.santa_status() where draw_id = 'rehearsal-real') then
     raise exception 'Rehearsal FAILED: B''s status is wrong';
   end if;
   perform set_config('request.jwt.claim.sub', e::text, true);
@@ -279,25 +283,58 @@ begin
   execute 'reset role';
   checks := checks + 1;
 
-  -- 14. Throwing a draw away takes its pairs and its inbox notes with it.
+  -- 14. Every note carries its draw, and throwing a draw away takes its
+  --     pairs and those notes with it. A note with no draw (one the
+  --     migration couldn't place) stays, though it opens like the draw's.
+  if (select count(*) from public.member_messages where draw_id = 'rehearsal-dry') <> 1
+     or (select count(*) from public.member_messages where draw_id = 'rehearsal-real') <> 5
+     or exists (select 1 from public.member_messages where body like '%Rehearsal %' and draw_id is null) then
+    raise exception 'Rehearsal FAILED: a note doesn''t carry its draw';
+  end if;
   perform set_config('request.jwt.claim.sub', a::text, true);
   perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
   insert into public.member_messages (user_id, kind, body, link)
-  values (a, 'santa', 'There''s been a change to the Secret Santa drawing for Rehearsal Dry. See who you''re picking a song for now on PFML.', './#santa'),
-         (a, 'santa', 'Your Secret Santa for Rehearsal Dry is ready. (As notes opened before 2026-11-30.)', './#santa');
+  values (a, 'santa', 'Names have been drawn for Rehearsal Dry. A note with no draw.', './#santa');
   execute 'set local role authenticated';
   perform public.santa_wipe('rehearsal-dry');
   execute 'reset role';
   if exists (select 1 from public.santa_pairs where draw_id = 'rehearsal-dry')
-     or exists (select 1 from public.member_messages where body like '%Rehearsal Dry%')
+     or (select count(*) from public.member_messages where body like '%Rehearsal Dry%') <> 1
+     or not exists (select 1 from public.member_messages where body = 'Names have been drawn for Rehearsal Dry. A note with no draw.')
      or not exists (select 1 from public.santa_pairs where draw_id = 'rehearsal-real')
-     or not exists (select 1 from public.member_messages where body like 'Names have been drawn for Rehearsal Real.%')
-     or not exists (select 1 from public.member_messages where body like 'There''s been a change to the Secret Santa drawing for Rehearsal Real.%') then
+     or (select count(*) from public.member_messages where draw_id = 'rehearsal-real') <> 5 then
     raise exception 'Rehearsal FAILED: throwing the dry run away came out wrong';
   end if;
   checks := checks + 1;
 
-  -- 15. A stranger calls nothing.
+  -- 15. Two draws can share a label: a dry run named as the real draw,
+  --     thrown away, takes its own note and leaves every one of the real
+  --     draw's (as throwing away a "Round 13" dry run must, after the real
+  --     Round 13 draw).
+  execute 'set local role service_role';
+  n := public.santa_save('rehearsal-twin', 'Rehearsal Real', true, a, pairs);
+  execute 'reset role';
+  if (select count(*) from public.member_messages where draw_id = 'rehearsal-twin') <> 1
+     or (select count(*) from public.member_messages where body like 'Names have been drawn for Rehearsal Real.%') <> 5 then
+    raise exception 'Rehearsal FAILED: the second draw of a label didn''t leave its own note';
+  end if;
+  perform set_config('request.jwt.claim.sub', a::text, true);
+  perform set_config('request.jwt.claims', json_build_object('sub', a, 'role', 'authenticated')::text, true);
+  execute 'set local role authenticated';
+  perform public.santa_wipe('rehearsal-twin');
+  execute 'reset role';
+  if exists (select 1 from public.santa_pairs where draw_id = 'rehearsal-twin')
+     or exists (select 1 from public.santa_draws where id = 'rehearsal-twin')
+     or (select count(*) from public.member_messages where draw_id = 'rehearsal-real') <> 5
+     or (select count(distinct user_id) from public.member_messages where body like 'Names have been drawn for Rehearsal Real.%') <> 4
+     or (select count(*) from public.member_messages where body like 'Names have been drawn for Rehearsal Real.%') <> 4
+     or not exists (select 1 from public.member_messages where user_id = b and body like 'There''s been a change to the Secret Santa drawing for Rehearsal Real.%')
+     or (select count(*) from public.santa_pairs where draw_id = 'rehearsal-real') <> 3 then
+    raise exception 'Rehearsal FAILED: throwing away a draw took another draw''s notes, or left its own';
+  end if;
+  checks := checks + 1;
+
+  -- 16. A stranger calls nothing.
   execute 'set local role anon';
   begin
     perform public.santa_status();

@@ -7,7 +7,8 @@ run that tells only the admin; revealed after voting.
 
 The SQL runs in the user's rehearsal
 (supabase/checks/2026-11-28_secret_santa_rehearsal.sql), and ran before that
-on a local Postgres, where 16 breaks of it were each caught. The Edge
+on a local Postgres, where 16 breaks of it were each caught, and 16 more
+of throwing a draw away (2026-11-30). The Edge
 Function's core (the loop, sealing and unsealing) was run in a browser,
 the same code; tests/test_live_santa.py checks the live functions turn
 strangers away. These pin the rules in the text."""
@@ -24,7 +25,7 @@ REHEARSAL = read(ROOT / "supabase" / "checks" / "2026-11-28_secret_santa_rehears
 FN = read(ROOT / "supabase" / "functions" / "santa" / "index.ts")
 # the newest follow-up for santa_save, santa_take_out and santa_wipe, as the
 # live database has them
-LATEST = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_drawing_wording.sql")
+LATEST = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_wipe_by_draw.sql")
 TABLES = ("santa_draws", "santa_pairs", "member_messages")
 # only the Edge Function, with the secret key, calls these
 FUNCTION_ONLY = (("santa_members", "text[]"), ("santa_save", "text, text, boolean, uuid, jsonb"), ("santa_emails", "text"),
@@ -134,14 +135,6 @@ class TheDatabase(unittest.TestCase):
         for name in ("santa_save", "santa_take_out", "santa_wipe"):
             with self.subTest("follow-up " + name):
                 self.assertIn(function(LATEST, name), self.sql)
-        # the wipe finds a draw's notes by those openings, and the old one
-        wipe = function(self.sql, "santa_wipe")
-        for opening in ("'Names have been drawn for ' || l || '. '",
-                        "'There''s been a change to the Secret Santa drawing for ' || l || '. '",
-                        "'Your Secret Santa for ' || l || ' '"):
-            with self.subTest(opening):
-                self.assertIn(opening, wipe)
-        self.assertIn("where left(m.body, char_length(p)) = p", wipe)
         # the email: the subject and first line asked for
         mail = FN.split("\nfunction email(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("subject: changed ? `Secret Santa Drawing for PFML ${label}, changed` : `Secret Santa Drawing for PFML ${label}`,", mail)
@@ -150,6 +143,44 @@ class TheDatabase(unittest.TestCase):
         for text in (save, take, FN, js_body(read(SITE / "app.js"), "function renderSanta() {")):
             self.assertNotIn("your secret santa for ' ||", text.lower())
             self.assertNotIn("your secret santa for ${", text.lower())
+
+    def test_throwing_a_draw_away_takes_only_its_own_notes(self):
+        # the wipe found notes by how they open, which is by the label, and
+        # two draws can share one: a dry run named "Round 13", thrown away,
+        # would have emptied the real Round 13 draw's notes from every inbox
+        # (2026-11-30; on the local Postgres it took 4 of 4). A note carries
+        # its draw now, and goes with it.
+        column = ("alter table public.member_messages add column if not exists draw_id text\n"
+                  "  references public.santa_draws (id) on delete cascade;")
+        for name, sql in (("schema", self.sql), ("the first migration", MIG), ("the follow-up", LATEST)):
+            with self.subTest(name):
+                self.assertIn(column, sql)
+        # every note the database writes says whose it is
+        writes = re.findall(r"insert into public\.member_messages \(([^)]*)\)", self.sql)
+        self.assertEqual(writes, ["user_id, kind, body, link, draw_id"] * 2)
+        self.assertIn("select s.giver, 'santa', note, './#santa', p_draw from public.santa_pairs s", function(self.sql, "santa_save"))
+        self.assertIn("values (p_giver, 'santa', note, './#santa', p_draw);", function(self.sql, "santa_take_out"))
+        # the wipe names one draw and nothing else: no label, no note's words
+        wipe = function(self.sql, "santa_wipe")
+        self.assertIn("delete from public.santa_draws where id = p_draw;", wipe)
+        self.assertEqual(wipe.count("delete from"), 1)
+        for gone in ("label", "body", "member_messages", "left("):
+            with self.subTest(gone):
+                self.assertNotIn(gone, wipe)
+        self.assertIn(function(LATEST, "santa_wipe"), self.sql)
+
+    def test_the_follow_up_places_the_notes_already_there(self):
+        # a draw's own note by the instant they share (one transaction), a
+        # later one only where a single draw could be its; never by guessing
+        self.assertIn("where m.kind = 'santa' and m.draw_id is null and m.created_at = d.drawn_at\n", LATEST)
+        self.assertIn("on x.created_at >= d.drawn_at\n", LATEST)
+        self.assertIn("having count(*) = 1) one\n", LATEST)
+        self.assertLess(LATEST.index("m.created_at = d.drawn_at"), LATEST.index("having count(*) = 1"))
+        # it never deletes a note, and what it shows at the end is counts
+        self.assertNotIn("delete from public.member_messages", LATEST)
+        shown = LATEST[LATEST.rindex("\nselect "):]
+        self.assertEqual(re.findall(r" as (\w+)", shown), ["draws", "notes_with_their_draw", "notes_left_alone"])
+        self.assertNotRegex(shown, r"user_id|body|email|giver|competitor")
 
     def test_emailing_again_reads_only_the_picked_in_a_draw_not_revealed(self):
         fn = function(self.sql, "santa_emails_for")
@@ -177,8 +208,18 @@ class TheDatabase(unittest.TestCase):
 
     def test_the_rehearsal_counts_its_checks(self):
         n = REHEARSAL.count("checks := checks + 1;")
-        self.assertEqual(n, 15)
+        self.assertEqual(n, 16)
         self.assertIn(f'"Rehearsal passed: {n} checks held. Nothing was kept."', REHEARSAL)
+        # two draws with one label, and one of them thrown away
+        self.assertIn("n := public.santa_save('rehearsal-twin', 'Rehearsal Real', true, a, pairs);", REHEARSAL)
+        self.assertLess(REHEARSAL.index("public.santa_save('rehearsal-twin'"), REHEARSAL.index("perform public.santa_wipe('rehearsal-twin');"))
+        # it counts only its own draws: the league's real ones are there too,
+        # and the first members it plays give in them
+        for counted in ("public.santa_box(b) where draw_id like 'rehearsal-%'", "public.santa_box(a) where draw_id like 'rehearsal-%'",
+                        "public.santa_status() where draw_id like 'rehearsal-%'"):
+            with self.subTest(counted):
+                self.assertIn(counted, REHEARSAL)
+        self.assertNotRegex(REHEARSAL, r"from public\.santa_(box|status)\(\w*\)\)")
         # it never shows an address, even failing
         self.assertNotRegex(REHEARSAL, r"raise exception '[^']*%[^;]*email")
 
