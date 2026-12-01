@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-11-30 (follow-up 11): dead code and copies, out of the pages
+
+- **Asked:** the review's dead-code chunk. Five commits, each its own
+  thing.
+- **A fix a member can see:** a submitter's note on a round page showed
+  small, muted and squeezed to 64 characters wide. Its class was shared
+  with the small print under the round player, whose rule came later and
+  won. The note shows as designed again.
+- **One rule makes the `hidden` attribute win,** in place of 30 that
+  restated it class by class (and one element that had been missed). 13
+  tests that pinned those rules one at a time became one.
+- **One `esc()`,** in `account.js`, in place of 17 copies.
+- **21 checks for "an auth.js older than the page"** are gone: since pages
+  were stamped with their commit on 2026-10-19 they were always true. Two
+  messages that could never show went with them.
+- **Smaller things:** parameters nothing passed, two exports nothing read,
+  one dead CSS selector and one dead colour token, four unused imports,
+  two unused patterns, and `.gitattributes` rules for folders that have
+  been git-ignored since September.
+- **Looked at and left:** the `SITE_VOTING` switch (always on, but it is
+  the off-switch for voting on the site, which no real round has used);
+  the checks that a sibling script loaded (they keep a page working when
+  one file fails to load); the round status lines for a round with no
+  votes (a forced publish or a site round nobody voted in can still reach
+  them); the twelve `import support` lines a linter calls unused (they put
+  `scripts/` on the path). Not done: trimming built JSON that no page
+  reads, which changes the data and needs each key checked by hand; and
+  the other small helpers that exist two or three times.
+- **Verified:** the suite passes (1,195). Three new or changed tests were
+  held to nine deliberate breaks in a scratch clone, each caught. Every page was
+  loaded in a browser on stubbed copies with the real data, with no script
+  error, no hidden element showing, and no sideways scroll at 375px where
+  measured. One mistake was caught on the way: my first `esc` line read a
+  variable above its own declaration in four scripts, which the suite
+  (it reads JavaScript as text) passed. RUNBOOKS.md now says to load every
+  page after a script change.
+
 ## 2026-11-30 (follow-up 10): the comment-tone pipeline, removed; branches tidied
 
 - **Asked:** the review's parked items. Of the four, the user decided

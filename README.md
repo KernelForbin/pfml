@@ -1008,7 +1008,9 @@ on iOS). What the tap does depends on the device:
 Measured 2026-10-24 in a browser: the button fits on the top row beside
 the inbox and initials at 375px and 320px. `.acct-item` needed an explicit
 `[hidden] { display: none }`, or the menu item would have shown inside the
-installed app too (the emoji search lesson, in RUNBOOKS.md).
+installed app too (the emoji search lesson, in RUNBOOKS.md). Since
+2026-11-30 one rule in `style.css`, `[hidden] { display: none !important; }`,
+does that for every element, in place of 30 written class by class.
 
 **Unverified on an iPhone:** a home-screen web app on iOS keeps its own
 storage, separate from Safari, so members sign in once inside it. Google

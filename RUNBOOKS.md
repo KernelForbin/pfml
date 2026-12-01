@@ -171,6 +171,10 @@ repo, and delete them after.
 
 - A page stub must remove the `gated` class from `<body>`, or the page
   stays blank.
+- The suite reads JavaScript as text, so it can't see a script that throws
+  as it loads. After any change to a page script, load every page that
+  uses it and read the console: a `var` used above its own declaration
+  passed 1,195 tests on 2026-11-30 and would have broken four scripts.
 - It must set `PFML.member` (`{ competitorId, name, role }`) before
   `ready` resolves, and the page must still load the real `account.js`
   after it: `app.js` and `rounds.js` use `PFML.member`, `PFML.avatar`,
@@ -217,7 +221,10 @@ rather than eyeballing a screenshot. Setting the `hidden` attribute does
 nothing to an element whose CSS gives it a `display` value; the author
 rule wins. The emoji search shipped like that, and the check counted
 `el.hidden` rather than `getComputedStyle(el).display` or a non-zero
-`getBoundingClientRect()`, so it passed. Likewise, time rendering with a
+`getBoundingClientRect()`, so it passed. (`style.css` has had one rule
+since 2026-11-30 that makes `hidden` win everywhere it's linked; the
+features page and the Round 9 prompt page carry their own styles, and the
+habit of measuring stands.) Likewise, time rendering with a
 forced layout (`getBoundingClientRect()` after the change), not just the
 script: 9ms of script was about a second of layout.
 
