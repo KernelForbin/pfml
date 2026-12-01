@@ -115,7 +115,7 @@ class Behaviour(unittest.TestCase):
             self.assertIn("try {", body, fn)
 
     def test_boxes_it_hides_really_hide(self):
-        # The emoji search lesson (CLAUDE.md): a class that sets display
+        # The emoji search lesson (RUNBOOKS.md): a class that sets display
         # beats [hidden] unless [hidden] is restated for it.
         css = re.sub(r"/\*.*?\*/", "", read("style.css"), flags=re.S)
         hidden_classes = re.findall(r'class="([\w -]+)"[^>]*\bhidden\b', self.js)

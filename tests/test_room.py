@@ -36,7 +36,7 @@ class TheDatabase(unittest.TestCase):
         self.assertIn(MIG[MIG.index("-- ---------------------------------------------------------------- tables"):], self.sql)
 
     def test_tables_are_closed_but_the_one_row_pages_listen_to(self):
-        # a new table gets its grants explicitly (CLAUDE.md, from 2026-10-30)
+        # a new table gets its grants explicitly (RUNBOOKS.md, from 2026-10-30)
         for table in TABLES:
             with self.subTest(table):
                 self.assertRegex(MIG, rf"alter table public\.{table}\s+enable row level security;")

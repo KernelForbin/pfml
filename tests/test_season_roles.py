@@ -37,7 +37,7 @@ class TheDatabase(unittest.TestCase):
         self.assertIn("primary key (round_id, competitor_id)", roles)
 
     def test_members_read_them_and_only_the_functions_write(self):
-        # a new table gets its grants explicitly (CLAUDE.md, from 2026-10-30)
+        # a new table gets its grants explicitly (RUNBOOKS.md, from 2026-10-30)
         for table in ("site_round_roles", "site_round_prompters"):
             with self.subTest(table):
                 self.assertIn(f"alter table public.{table:<20} enable row level security;", MIG)

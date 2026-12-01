@@ -33,7 +33,7 @@ concurrency:
 # job is cancelled at about 15 minutes whatever they say. Measured during the
 # 2026-10-05 Actions outage, zero steps executed both times: build cancelled
 # at 15m02s on timeout-minutes: 10, deploy cancelled at 15m02s on 30. See
-# CLAUDE.md, Deploy.
+# README, Deploy.
 jobs:
   build:
     # A failed security check deploys nothing, so the page keeps its last

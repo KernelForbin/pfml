@@ -47,7 +47,7 @@ class TheDatabase(unittest.TestCase):
         self.assertIn(MIG[MIG.index("-- ---------------------------------------------------------------- helpers"):], self.sql)
 
     def test_new_tables_are_closed_to_the_api(self):
-        # a new table gets its grants explicitly (CLAUDE.md, from 2026-10-30)
+        # a new table gets its grants explicitly (RUNBOOKS.md, from 2026-10-30)
         for table in ("site_activity", "site_push_notices", "site_season_pauses", "site_prompt_turns", "site_nudges"):
             with self.subTest(table):
                 self.assertIn(f"alter table public.{table} enable row level security;", MIG)
@@ -223,7 +223,7 @@ class ThePages(unittest.TestCase):
         self.assertIn("if last > now() - interval '6 hours' then", MIG)
 
     def test_a_hidden_form_stays_hidden(self):
-        # .sub-admin-form's display would beat the hidden attribute (CLAUDE.md)
+        # .sub-admin-form's display would beat the hidden attribute (RUNBOOKS.md)
         self.assertIn("'<form class=\"sub-admin-form cn-resume-form\" data-act=\"set-resume\" hidden novalidate>'", self.now)
         self.assertIn(".cn-resume-form[hidden] { display: none; }", self.css)
 

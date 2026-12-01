@@ -194,7 +194,61 @@ playlist pages, `tests/test_live_emoji_data.py` checks the committed
 the pages' integrity hash describes, and `tests/test_live_round_repeats.py`
 runs the round-repeat rules on the real database. The browser
 JavaScript isn't covered by the suite (there's no Node here); it's checked
-in a real browser, see CLAUDE.md.
+in a real browser, see RUNBOOKS.md, Checking pages in a browser.
+
+## Deploy
+
+GitHub Pages via Actions (`.github/workflows/deploy.yml`), not
+branch-deploy. The workflow deploys only the page files; it no longer
+builds data (there is none in the repo), and it refuses to deploy if any
+JSON, CSV or `.env*` file is in `site/`, or a `data/` folder in the repo.
+It runs the test suite first (on a pinned Python), and a failing test
+stops the deploy. Only the deploy job has Pages and token permissions;
+the job that runs the tests is read-only. Actions are pinned to commit
+SHAs with the release tag in a comment: to update one, look up the new
+tag's commit (`gh api repos/<owner>/<action>/commits/<tag> --jq .sha`),
+read its release notes, and change both. `upload-pages-artifact` leaves
+out dotfiles, so `site/.nojekyll` isn't uploaded; that's fine, since an
+Actions deploy never runs Jekyll. A new push waits for a deploy in
+progress rather than cancelling it. `tests/test_site.py` (DeployWorkflow)
+pins all of this.
+
+**Browsers keep every file for 10 minutes** (Pages sends
+`Cache-Control: max-age=600`, measured 2026-10-19), so right after a
+deploy a new page can run with an old cached `app.js` or `auth.js`. It
+did: the Submit page sat at "Loading the round." with an empty top bar.
+The build job now runs `scripts/stamp_assets.py` after the tests, giving
+every page's own scripts and stylesheet `?v=<commit>` in its checkout (the
+repo's files stay unstamped; Pages ignores the query, measured). A page
+then always asks for the files it was built with. A new script or
+stylesheet needs nothing extra, as long as it's linked by a plain local
+name like `src="x.js"`.
+
+Timeouts are lopsided: 30 minutes on each job, 5 on the test step and 10
+on the Pages call. The job numbers are slack, not protection, and the real
+hang protection is per-step, where the clock starts when the step runs
+rather than when it is queued. These jobs finish in about 12 seconds when
+a runner is free, so don't tighten the job numbers to "match" the runtime.
+
+**A queued job is cancelled after about 15 minutes no matter what
+`timeout-minutes` says, and nothing in this repo can change that.**
+Measured 2026-10-05, during a GitHub Actions outage: the build job was
+cancelled at 15m02s with zero steps executed on `timeout-minutes: 10`,
+and the deploy job was cancelled at 15m02s with zero steps executed on
+`timeout-minutes: 30`. Identical to the second. So that cancellation is
+GitHub's own limit on waiting for a runner, not the job clock. The first
+of those two runs was misdiagnosed as a `timeout-minutes` problem and the
+numbers were raised to fix it; the second run disproved that. Raising them
+again will not help. During a runner shortage the only option is to re-run
+once Actions is healthy (`gh run rerun <id> --failed` re-runs just the
+failed job and reuses the build's artifact).
+
+The custom domain (`pfml.fun`) is set in the repo's
+Settings → Pages, not by the `site/CNAME` file, that file only matters if
+this ever switches to branch-deploy. DNS is already configured at
+Namecheap; nothing to redo there.
+
+What to check after a push is in RUNBOOKS.md, After a deploy.
 
 ## Members only
 
@@ -932,7 +986,7 @@ on iOS). What the tap does depends on the device:
 Measured 2026-10-24 in a browser: the button fits on the top row beside
 the inbox and initials at 375px and 320px. `.acct-item` needed an explicit
 `[hidden] { display: none }`, or the menu item would have shown inside the
-installed app too (the emoji search lesson, in CLAUDE.md).
+installed app too (the emoji search lesson, in RUNBOOKS.md).
 
 **Unverified on an iPhone:** a home-screen web app on iOS keeps its own
 storage, separate from Safari, so members sign in once inside it. Google
@@ -952,7 +1006,7 @@ sign-in allowlist, see Members only). The local pages still read the data
 from Supabase, not from your local `site/data/`, so a data change shows
 up locally only after `publish.py`. Opening `index.html` from the
 filesystem will not work. To check page code without signing in, see
-CLAUDE.md, Checking page code in a browser.
+RUNBOOKS.md, Checking pages in a browser.
 
 ## The "live" season on the home page
 
@@ -2697,7 +2751,7 @@ site. There's a box under the picker, and Edit your note / Add a note on
 each of Your tracks while submissions are open (`set_submission_note`, by
 tag). The export carries the notes, and the build reads each one as the
 submission's Comment, so notes reach the round pages and the translation
-check (CLAUDE.md) like Music League's.
+check (RUNBOOKS.md, Translations) like Music League's.
 
 **Notes: shown while voting, or only after** (asked 2026-10-25). Each note
 has a switch, "Show it to voters while they vote", **off by default**:
@@ -4438,7 +4492,7 @@ comment don't.
 
 **Kept by hand, like the Daily Double.** The build has no network and no
 API key, so nothing translates at build time. Translations are written when
-a round's export arrives (CLAUDE.md, Update the data) into
+a round's export arrives (RUNBOOKS.md, Update the data) into
 `data/translations.json`, local-only and backed up by `publish.py`:
 
 ```json
@@ -4520,8 +4574,8 @@ since it names players; `publish.py` backs it up with the exports):
 - Season 1 and Season 2's extra round have nothing in them, and the user
   confirmed they're the commissioner's.
 
-For a new round, add its entry when its export arrives (CLAUDE.md, Update
-the data). A round voted on the site already records its prompters in the
+For a new round, add its entry when its export arrives (RUNBOOKS.md,
+Update the data). A round voted on the site already records its prompters in the
 database (DJs and Spectators, above), but `site_rounds_export()` doesn't
 carry them, so a site round needs an entry here too for now.
 
