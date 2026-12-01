@@ -472,7 +472,6 @@
     showInstallHelp();
   }
 
-  PFML.showInstallHelp = showInstallHelp;
 
   /* ---- notifications (README, Reminders) ----
      Each phone or browser turns them on for itself: sw.js shows them, and

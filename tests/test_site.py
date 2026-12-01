@@ -966,7 +966,7 @@ class NamesLinkToProfiles(unittest.TestCase):
         "function renderFocusGroup(d, ids, host)": "who(r.name, r.id)",
         "function renderFocusIndividual(d, id, host)": "who(fansOf[0].voterName, fansOf[0].voterId)",
         "function renderHighlights(d)": "who(h.biggestFan.voterName) + \" &rarr; \" + who(h.biggestFan.submitterName)",
-        "function trackRow(s, pos, showRound, highlightSet)": "who(s.submitterName, s.submitterId)",
+        "function trackRow(s, pos)": "who(s.submitterName, s.submitterId)",
         "function renderTasteGrid(d, people, host, phoneToo)": "who(voter.name, voter.id)",
         "function renderVoters(d)": "who(v.name, v.id)",
         "function commentQuote(c, label, stats)": "who(c.name)",

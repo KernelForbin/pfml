@@ -72,10 +72,9 @@
   function trackLink(t) { return PFML.songUrl(t); }
   function searchLink(q) { return "https://open.spotify.com/search/" + encodeURIComponent(q); }
 
-  function extLink(href, text, cls) {
+  function extLink(href, text) {
     if (!href) return esc(text);
-    return '<a href="' + esc(href) + '" target="_blank" rel="noopener"' +
-      (cls ? ' class="' + cls + '"' : "") + ">" + esc(text) + "</a>";
+    return '<a href="' + esc(href) + '" target="_blank" rel="noopener">' + esc(text) + "</a>";
   }
 
   function artistLinks(list, fallbackText) {
@@ -1749,13 +1748,12 @@
 
   /* ---- tracks / rounds (filterable) ---- */
 
-  function trackRow(s, pos, showRound, highlightSet) {
-    var hl = highlightSet && highlightSet[s.submitterId];
-    var row = el("div", "trk" + (hl ? " trk-hl" : ""));
+  function trackRow(s, pos) {
+    var row = el("div", "trk");
     var meta = artistLinks(s.artists, s.artistText);
     if (s.album) meta += " &middot; " + extLink(searchLink(s.album), s.album);
     meta += " &middot; " + who(s.submitterName, s.submitterId);
-    if (showRound) meta += " &middot; " + esc(s.roundName);
+    meta += " &middot; " + esc(s.roundName);
     row.innerHTML =
       '<div class="trk-pos">' + pos + "</div>" +
       '<div class="trk-body"><div class="trk-title">' + extLink(trackLink(s), s.title) +
@@ -1780,7 +1778,7 @@
     if (!all.length) { host.appendChild(empty(selected.length ? "No tracks from this selection." : "No tracks submitted yet.")); return; }
     var top = all.slice().sort(function (a, b) { return b.points - a.points; }).slice(0, 20);
     var box = el("div", "framed");
-    top.forEach(function (s, i) { box.appendChild(trackRow(s, i + 1, true)); });
+    top.forEach(function (s, i) { box.appendChild(trackRow(s, i + 1)); });
     host.appendChild(box);
   }
 

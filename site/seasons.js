@@ -1175,5 +1175,5 @@
     box.addEventListener("toggle", onToggle, true);
   });
 
-  window.PFMLSeasons = { render: render, schedule: schedule, ruleFields: ruleFields, readRules: readRules };
+  window.PFMLSeasons = { render: render, ruleFields: ruleFields, readRules: readRules };
 })();

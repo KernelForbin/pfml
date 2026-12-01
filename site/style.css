@@ -233,11 +233,6 @@ button.focus-chip {
 .filter-tag b { color: var(--ink); font-weight: 600; }
 .filter-tag-clear { font-size: 0.82rem; color: var(--magenta-text); }
 
-/* highlighted track row: a selected player's entry inside an otherwise
-   unfiltered round listing */
-.trk.trk-hl { background: rgba(158, 0, 196, 0.045); }
-.trk.trk-hl .trk-title { color: var(--deep); }
-
 /* ---------- highlights ---------- */
 
 .hl-grid {
