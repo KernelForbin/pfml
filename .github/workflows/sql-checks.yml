@@ -1,0 +1,49 @@
+name: SQL and script checks
+
+# Runs what the test suite can only read as text (README, SQL checks):
+# schema.sql and every rehearsal, on a throwaway Postgres, and a syntax
+# check of every page script. It is its own workflow, not a step of the
+# deploy, so a problem here can't hold the site back while this is new.
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sql-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: "3.12"
+
+      # The runner image ships PostgreSQL, installed and stopped. This one
+      # is the job's own and is gone when the job ends; the password is for
+      # nothing else.
+      - name: Start a throwaway Postgres
+        run: |
+          sudo systemctl start postgresql.service
+          sudo -u postgres psql -c "alter user postgres password 'postgres'"
+
+      - name: Load schema.sql and run every rehearsal
+        timeout-minutes: 10
+        env:
+          PFML_PG: postgresql://postgres:postgres@localhost:5432/postgres
+        run: python scripts/sql_checks.py
+
+      # A stray brace in one of these would deploy a blank page with the
+      # suite green: it reads them as text. This only parses them.
+      - name: Parse every page script
+        run: |
+          for f in site/*.js; do node --check "$f"; done
