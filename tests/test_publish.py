@@ -133,14 +133,12 @@ class Supabase:
 
 
 class Backup(unittest.TestCase):
-    def test_paid_for_sentiment_labels_and_art_cache_are_backed_up(self):
+    def test_the_art_cache_and_translations_are_backed_up(self):
         with sandbox() as root, quiet():
             make_season(root / "data" / "season1", [ROUND])
-            (root / "data" / "comment_sentiment.json").write_text('{"comments": {}}')
             (root / "data" / "track_art.json").write_text("{}")
             (root / "data" / "translations.json").write_text('{"comments": {}, "notes": {}}')
             backed_up = Supabase().publish().names(publish.EXPORT_BUCKET)
-        self.assertIn("comment_sentiment.json", backed_up)
         self.assertIn("track_art.json", backed_up)
         self.assertIn("translations.json", backed_up, "hand-made, so only the backup could replace it")
         self.assertIn("season1/votes.csv", backed_up)
@@ -149,7 +147,8 @@ class Backup(unittest.TestCase):
         with sandbox() as root, quiet():
             make_season(root / "data" / "season1", [ROUND])
             backed_up = Supabase().publish().names(publish.EXPORT_BUCKET)
-        self.assertNotIn("comment_sentiment.json", backed_up)
+        self.assertNotIn("track_art.json", backed_up)
+        self.assertNotIn("translations.json", backed_up)
         self.assertIn("season1/votes.csv", backed_up)
 
     def test_the_hand_kept_files_with_no_other_copy_are_backed_up(self):

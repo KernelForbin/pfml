@@ -99,39 +99,6 @@ PROMPTER_POINTS = 3
 SEASON_BONUS = {1: 6, 2: 4, 3: 2}
 MIN_SCORED_ROUNDS = 10
 
-# Optional, produced by scripts/enrich_comments.py, never by this build.
-# Absent is the normal case: the site just omits sentiment-based stats.
-SENTIMENT_PATH = DATA_DIR / "comment_sentiment.json"
-
-# The sentiment labels the site knows how to render, and the only ones
-# enrich_comments.py asks for. A label outside this set in
-# comment_sentiment.json is ignored rather than rendered blindly, so a
-# change to the enrichment prompt can't inject arbitrary keys here.
-SENTIMENT_LABELS = ("funny", "witty", "angry", "mean", "heartfelt", "hot_take",
-                    "appreciative", "storytelling", "analytical")
-SENTIMENT_STRENGTHS = (1, 2, 3)
-
-# Single-comment awards from the labels: the strongest comment for each.
-# Many comments share the top strength, so each award breaks the tie its
-# own way: a joke or a jab lands best short, a heartfelt one long.
-SENTIMENT_QUOTE_AWARDS = (
-    # (key, label, prefer shorter?)
-    ("funniest", "funny", True),
-    ("wittiest", "witty", True),
-    ("angriest", "angry", True),
-    ("meanest", "mean", True),
-    ("mostHeartfelt", "heartfelt", False),
-    ("hottestTake", "hot_take", True),
-)
-# Per-player titles: the highest share of their comments carrying the
-# label(s), among players with MIN_COMMENTS_FOR_RATES comments.
-SENTIMENT_PLAYER_AWARDS = (
-    ("classClown", ("funny", "witty")),
-    ("sweetheart", ("heartfelt", "appreciative")),
-    ("grump", ("angry", "mean")),
-    ("hotTakeArtist", ("hot_take",)),
-)
-
 # Deliberately small and hand-written: a dependency-free stopword list for
 # picking out someone's distinctive recurring word. Covers English
 # function words plus the handful of words that dominate *every* Music
@@ -295,76 +262,10 @@ def trend_groups(rounds, standings):
 
 
 def comment_id(round_id, uri, voter_id):
-    """Stable id for a single voter comment: the key in
-    data/comment_sentiment.json (enrich_comments.py uses this function) and
-    in the comment_* tables. Round + track + voter is unique: a voter gets
-    one vote row per track per round."""
+    """Stable id for a single voter comment: the key in the comment_*
+    tables and in data/translations.json. Round + track + voter is unique:
+    a voter gets one vote row per track per round."""
     return "%s|%s|%s" % (round_id, uri, voter_id)
-
-
-def load_sentiment():
-    """Reads data/comment_sentiment.json if it exists. Missing file is the
-    normal case and not an error: the build carries on and the site omits
-    every sentiment-based stat. Labels outside SENTIMENT_LABELS are
-    dropped rather than passed through, and nothing here ever invents a
-    label for a comment the file doesn't mention."""
-    if not SENTIMENT_PATH.exists():
-        return {}
-    try:
-        with open(SENTIMENT_PATH, encoding="utf-8") as f:
-            raw = json.load(f)
-    except (json.JSONDecodeError, OSError) as e:
-        print(f"  ! {SENTIMENT_PATH.name} unreadable ({e}); building without sentiment")
-        return {}
-
-    entries = raw.get("comments", raw) if isinstance(raw, dict) else {}
-    out = {}
-    for cid, entry in entries.items():
-        if not isinstance(entry, dict):
-            continue
-        labels = [l for l in entry.get("labels", []) if l in SENTIMENT_LABELS]
-        if not labels:
-            continue
-        # strength 1-3 per label; a label without one (or a file from the
-        # first version of the script) counts as 1, a touch of it
-        given = entry.get("strength") if isinstance(entry.get("strength"), dict) else {}
-        strength = {l: (given.get(l) if given.get(l) in SENTIMENT_STRENGTHS else 1) for l in labels}
-        out[cid] = {"labels": labels, "strength": strength, "rationale": (entry.get("rationale") or "").strip()}
-    return out
-
-
-def sentiment_awards(entries, players):
-    """Awards from comment_sentiment.json labels; {} without any labels.
-
-    entries: [(entry, voter name)] for every comment; players: the career
-    commenter rows (with "id", "name", "comments")."""
-    labelled = [(e, n) for e, n in entries if "sentiment" in e]
-    if not labelled:
-        return {}
-    quotes = {}
-    for key, label, shorter in SENTIMENT_QUOTE_AWARDS:
-        hits = [(e["sentiment"]["strength"][label], e, n) for e, n in labelled if label in e["sentiment"]["labels"]]
-        if not hits:
-            continue
-        s, e, n = min(hits, key=lambda h: (-h[0], len(h[1]["text"]) if shorter else -len(h[1]["text"]), h[1]["id"]))
-        quotes[key] = dict(quote_of(e, n), strength=s)
-
-    titles = {}
-    by_voter = {}
-    for e, n in labelled:
-        by_voter.setdefault(n, []).append(e)
-    eligible = [p for p in players if p["comments"] >= MIN_COMMENTS_FOR_RATES]
-    for key, labels in SENTIMENT_PLAYER_AWARDS:
-        rows = []
-        for p in eligible:
-            count = sum(1 for e in by_voter.get(p["name"], []) if set(labels) & set(e["sentiment"]["labels"]))
-            if count:
-                rows.append({"name": p["name"], "count": count, "comments": p["comments"],
-                             "rate": round(count / p["comments"], 3)})
-        if rows:
-            g = best_of(rows, lambda r: r["rate"], order=by_name)
-            titles[key] = with_ties(g[0], g, lambda r: r["name"])
-    return {"quotes": quotes, "titles": titles, "labelled": len(labelled)}
 
 
 # English for comments and notes written in another language. Like the
@@ -571,7 +472,7 @@ def writers_pick_award(rounds):
 
 def season_folders():
     """data/seasonN folders in season order, numerically, so season10 comes
-    after season9. publish.py and enrich_comments.py use this too."""
+    after season9. publish.py uses this too."""
     return sorted(
         [p for p in DATA_DIR.iterdir() if p.is_dir() and re.fullmatch(r"season\d+", p.name)],
         key=lambda p: int(re.search(r"\d+", p.name).group()),
@@ -1085,8 +986,6 @@ def build_season(folder: Path, season_key: str, label: str, translations=None):
     round_name_by_id = {r["ID"]: r.get("Name", "") for r in round_rows}
     sub_by_key = {(r["Round ID"], r["Spotify URI"]): r for r in sub_rows}
 
-    sentiment = load_sentiment()
-
     # Album art, cached by scripts/publish.py from Spotify's public oEmbed
     # endpoint. Optional: without the file, tracks just have no art.
     art_path = DATA_DIR / "track_art.json"
@@ -1110,10 +1009,6 @@ def build_season(folder: Path, season_key: str, label: str, translations=None):
             **track_ref(v["Round ID"], v["Spotify URI"]),
             "submitterId": sub.get("Submitter ID") if sub else None,
         }
-        # Only ever attached when enrich_comments.py has actually labelled
-        # this exact comment; never inferred here.
-        if cid in sentiment:
-            entry["sentiment"] = sentiment[cid]
         tr = translation_for(translations, cid, text, translated)
         if tr:
             entry["translation"] = tr   # follows it into the longest comment and quote cards
@@ -1468,14 +1363,6 @@ def build_season(folder: Path, season_key: str, label: str, translations=None):
         if entries:
             longest = max(entries, key=lambda e: (len(comment_words(e["text"])), len(e["text"])))
             stats["longest"] = comment_card(longest)
-        # only present when enrich_comments.py has run; never invented
-        labelled = [e for e in entries if "sentiment" in e]
-        if labelled:
-            counts = {}
-            for e in labelled:
-                for l in e["sentiment"]["labels"]:
-                    counts[l] = counts.get(l, 0) + 1
-            stats["sentiment"] = {"labelled": len(labelled), "counts": counts}
         commenters.append(stats)
 
     commenters.sort(key=lambda c: (-c["comments"], c["name"]))
@@ -1539,7 +1426,6 @@ def build_season(folder: Path, season_key: str, label: str, translations=None):
             "commentOnlyVotes": comment_only_votes,
             "minCommentsForRates": MIN_COMMENTS_FOR_RATES,
             "submitterNoteCount": sum(s["notes"] for s in submitter_notes),
-            "hasSentiment": any("sentiment" in c for c in commenters),
         }
         if total_comments:
             longest_overall = max(
@@ -1700,9 +1586,8 @@ def quote_awards(entries):
 
     Each award is one comment, picked by a count with a fixed tie-break
     (then the shorter text, then the comment id) so the same export always
-    picks the same comment. Counted from the text alone; nothing here
-    needs comment_sentiment.json. An award is left out when its best count
-    is under MIN_QUOTE_AWARD_COUNT.
+    picks the same comment. Counted from the text alone. An award is left
+    out when its best count is under MIN_QUOTE_AWARD_COUNT.
     """
     def best(count):
         scored = [(count(e), e, n) for e, n in entries]
@@ -1796,14 +1681,6 @@ def build_career_comments(raw_seasons):
         if entries:
             longest = max(entries, key=lambda e: (len(comment_words(e["text"])), len(e["text"])))
             stats["longest"] = dict(comment_card(longest), seasonLabel=longest.get("seasonLabel", ""))
-        # present only for comments enrich_comments.py actually labelled
-        labelled = [e for e in entries if "sentiment" in e]
-        if labelled:
-            counts = {}
-            for e in labelled:
-                for l in e["sentiment"]["labels"]:
-                    counts[l] = counts.get(l, 0) + 1
-            stats["sentiment"] = {"labelled": len(labelled), "counts": counts}
         players.append(stats)
     players.sort(key=lambda p: (-p["comments"], p["name"]))
 
@@ -1840,16 +1717,12 @@ def build_career_comments(raw_seasons):
         summary["totalComments"] = sum(p["comments"] for p in players)
         summary["totalWords"] = sum(p["totalWords"] for p in players)
         summary["minCommentsForRates"] = MIN_COMMENTS_FOR_RATES
-        summary["hasSentiment"] = any("sentiment" in p for p in players)
         longest_overall = max((p for p in players if p.get("longest")),
                               key=lambda p: p["longest"]["words"], default=None)
         if longest_overall:
             summary["longestComment"] = dict(longest_overall["longest"], name=longest_overall["name"])
         all_entries = [(e, names.get(cid, "Unknown")) for cid, slot in by_player.items() if slot["voteRows"] for e in slot["entries"]]
         summary["quoteAwards"] = quote_awards(all_entries)
-        sentiment = sentiment_awards(all_entries, players)
-        if sentiment:
-            summary["sentimentAwards"] = sentiment
         if eligible:
             sup = comment_superlatives(eligible)
             # the career page calls these two by career-flavoured names

@@ -78,11 +78,10 @@ def backup_files():
     """What goes to the export bucket: every season folder's CSVs and JSON
     (the exports, and Season 3's hand-kept daily_doubles.json), plus the
     local-only files the build reads that would cost to rebuild: the
-    comment sentiment labels (paid for per run of enrich_comments.py), the
     album-art cache (hundreds of rate-limited Spotify lookups) and the
     hand-kept translations."""
     files = [p for f in build.season_folders() for p in sorted(f.iterdir()) if p.suffix in (".csv", ".json")]
-    extras = (build.SENTIMENT_PATH, ART_CACHE, build.DATA_DIR / build.TRANSLATIONS_FILE,
+    extras = (ART_CACHE, build.DATA_DIR / build.TRANSLATIONS_FILE,
               # hand-set matches for round_playlists.py, and the two hand-kept
               # files that live beside the built ones (found 2026-11-30: none
               # of the three had a copy anywhere but this laptop and, for the

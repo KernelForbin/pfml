@@ -62,7 +62,7 @@ def tracked_files():
 
 class AmericanSpelling(unittest.TestCase):
     """Asked 2026-11-15: the site's own words use American spelling. Code
-    comments, data keys (`sentiment.labelled`), the aria-labelledby
+    comments, the aria-labelledby
     attribute and the Round 9 story, which is a quoted 1927 text, are left
     as they are."""
     BRITISH = re.compile(r"(?i)\b\w*(favour|colour|behaviour|neighbour|recognis|organis|realis|apologis)\w*"
@@ -1121,20 +1121,6 @@ class PlaylistTiles(unittest.TestCase):
         for sel in (".pill.pill-live", ".pill.is-disabled", ".playlist-row", ".playlist-group"):
             self.assertEqual(css_rules(css, sel), [], sel)
         self.assertIn("repeat(4, minmax(0, 1fr))", " ".join(css_rules(css, ".pl-grid")))
-
-
-class SentimentAwardsPage(unittest.TestCase):
-    def test_judged_cards_and_titles_appear_only_with_labels(self):
-        js = read("app.js")
-        cards = js_function(js, "function renderQuoteAwards(s, host)")
-        for key in ("sq.funniest", "sq.wittiest", "sq.angriest", "sq.meanest", "sq.mostHeartfelt", "sq.hottestTake"):
-            self.assertIn("[" + key + ",", cards)
-        self.assertIn("(s.sentimentAwards && s.sentimentAwards.quotes) || {}", cards)
-        self.assertIn('"judged by Claude"', cards)
-        self.assertIn("if (judged.length)", cards, "the AI note only when there are AI picks")
-        comments = js_function(js, "function renderCareerComments(c)")
-        for key in ("classClown", "sweetheart", "grump", "hotTakeArtist"):
-            self.assertIn('["' + key + '",', comments)
 
 
 class ProfileScoreParts(unittest.TestCase):

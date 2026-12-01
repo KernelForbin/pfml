@@ -39,8 +39,6 @@ data/seasonN/prompters.json    who wrote each round's prompt; hand-kept
 data/seasonN/site_rounds.json  rounds voted on the site, fetched by publish.py
 data/playlist_overrides.json   matches set by hand for round_playlists.py
 data/track_art.json      album art URLs, cached by publish.py, read by build.py
-data/comment_sentiment.json   optional, written by enrich_comments.py, read
-                              by build.py if present. Not required to build.
 data/translations.json   English for comments and notes in another language;
                          hand-kept, read by build.py if present
 scripts/build.py         CSV -> JSON + season1.html, season2.html, ...
@@ -53,8 +51,6 @@ scripts/serve.py         local preview that resolves /career to career.html,
                          like GitHub Pages
 scripts/update_emoji_data.py  regenerates site/emoji-data.js from Unicode's
                               emoji list; run by hand, rarely
-scripts/enrich_comments.py    run by hand, calls the Claude API. Never run
-                              by build.py or by the Action.
 scripts/security_check.py     the daily security check (security-check.yml);
                               scripts/security_reviewed.txt lists the Supabase
                               advisories already judged
@@ -188,9 +184,8 @@ to it, the scripts load in the order they depend on, generated season pages
 match the template, no `.html` links, the local preview server, no data or
 secret keys are tracked), the deploy workflow,
 the profile and inbox data,
-the database schema and migrations, the committed emoji data, and the parts
-of `enrich_comments.py` that decide what gets stored. The deploy runs it
-before publishing.
+the database schema and migrations, and the committed emoji data. The
+deploy runs it before publishing.
 
 The live tests skip unless `PFML_LIVE=1` is set:
 `tests/test_live_spotify.py` calls Spotify's real oEmbed endpoint and
@@ -4338,77 +4333,16 @@ Superlatives and rate-based stats require at least `MIN_COMMENTS_FOR_RATES`
 exclamation rate, so those players appear in the table but are not
 eligible to win anything.
 
-### Comment sentiment (optional, and not part of the build)
+### Comment tone (removed)
 
-`scripts/enrich_comments.py` is a standalone local tool that labels each
-vote comment with any mix of *funny, witty, angry, mean, heartfelt,
-hot_take, appreciative, storytelling, analytical*, each with a strength
-from 1 (a touch) to 3 (the whole point of the comment), plus a one-line
-rationale. It costs money to run (the `grade-guesses` function is the
-other thing here that calls the Claude API). It has not been run yet
-(checked 2026-10-05, and again 2026-11-30: there is no
-`data/comment_sentiment.json`).
-
-**What the labels unlock** (all absent until the file exists, so the site
-looks exactly as without it): on the All-Time page, six quote cards judged
-by the labels (funniest, wittiest, angriest, meanest, most heartfelt,
-hottest take: the highest strength wins, ties to the shorter comment,
-except heartfelt, which goes to the longer), under a line saying they're
-judged by Claude; and four player titles among the award tiles (class
-clown, sweetheart, resident grump, hot-take artist: the highest share of a
-player's comments carrying those labels, 10 comments minimum).
-`sentiment_awards()` in `build.py`. The first version's labels had no
-strengths and a *rude* label; a file in that shape still loads (strength
-1, *rude* dropped). The label list lives in `build.py`
-(`SENTIMENT_LABELS`), and the script takes it from there, along with
-`comment_id()`, the CSV reader and the season-folder scan; it used to keep
-its own copies, and its CSV reader had already drifted.
-
-**Nothing automatic ever runs it.** `build.py` does not call it, and
-neither does the GitHub Action — the deploy has no API key and must never
-need one. The script's only output is `data/comment_sentiment.json`;
-`build.py` reads that file if it exists and merges the labels in, and if
-it is absent the build behaves exactly as it did before and the site omits
-every sentiment-based stat. Labels are never inferred at build time, and a
-label outside the known set is dropped rather than rendered.
-
-```bash
-pip install anthropic          # local only; build.py stays stdlib-only
-export ANTHROPIC_API_KEY=sk-ant-...
-
-python scripts/enrich_comments.py --estimate   # measured cost; counts tokens, labels nothing
-python scripts/enrich_comments.py --dry-run    # prints what would be sent
-python scripts/enrich_comments.py              # label what isn't labelled yet
-```
-
-**Cost.** Run `--estimate` first: it counts real tokens with
-`messages.count_tokens` against the real prompt and prints a dollar figure
-for both the batch and standard paths, rather than guessing. It defaults
-to the Batch API, which is half price and usually finishes well inside an
-hour; `--sync` sends requests one at a time at full price if you want to
-watch it work. The per-MTok prices used for the estimate are constants at
-the top of the script — check the pricing page if they look stale.
-
-**Re-running after a new export.** Labels are keyed by a stable comment id
-(round id + spotify URI + voter id), computed the same way in both
-scripts. A re-run only sends comments that aren't already in the file, so
-adding a season costs only that season. `--force` re-labels everything in
-the run, and `--season seasonN` restricts it to one season; labels outside
-the run are kept either way (an earlier version of `--force` started from
-an empty file and wiped them). An unreadable labels file stops the script
-rather than being overwritten. Let a batch run finish: after Ctrl-C the
-batch still runs and is billed, but its results aren't saved.
-
-**Going live.** `data/` is never committed (the site is members-only), so
-the labels reach the site the way all data does: run the script, then
-`python scripts/publish.py`, which builds locally, where it can read
-`data/comment_sentiment.json`, and uploads. (An earlier version of this
-section said to commit the file; that predates the members-only setup.)
-Deleting the file breaks nothing: the next build just drops the
-sentiment stats. `publish.py` backs it up to the private
-`league-exports` bucket with the season exports (as it does
-`track_art.json`), so a lost laptop doesn't mean paying to relabel. Sending the comments to the API sends every member's
-vote comments to Anthropic, so it's the league organizer's decision.
+Until 2026-11-30 the repo carried `scripts/enrich_comments.py`, which would
+have sent every vote comment to the Claude API to be labelled funny, mean,
+heartfelt and so on, with code in the build and on the All-Time and season
+pages waiting for its output: six quote cards "judged by Claude", four
+player titles and a Tone box. It was never run in two months, no labels
+file ever existed, and so none of it ever showed. The user had it removed
+rather than kept waiting. The comment awards counted from the text alone
+(above) are as they were. Its last version is in git at `7d82927`.
 
 ## Spotify links
 

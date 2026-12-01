@@ -93,7 +93,6 @@ def sandbox():
         out_dir.mkdir(parents=True)
         with mock.patch.object(build, "DATA_DIR", data_dir), \
              mock.patch.object(build, "OUT_DIR", out_dir), \
-             mock.patch.object(build, "SENTIMENT_PATH", data_dir / "comment_sentiment.json"), \
              mock.patch.object(publish, "ART_CACHE", data_dir / "track_art.json"):
             assert build.DATA_DIR != REAL_DATA_DIR and build.OUT_DIR != REAL_OUT_DIR
             yield root

@@ -1,5 +1,37 @@
 # Changelog
 
+## 2026-11-30 (follow-up 10): the comment-tone pipeline, removed; branches tidied
+
+- **Asked:** the review's parked items. Of the four, the user decided
+  three: remove the comment-tone pipeline, delete the `viewer-invites`
+  branch, remove a leftover worktree. Recreating the repo to purge its
+  history stays parked.
+- **The comment-tone pipeline** was a script that would send every vote
+  comment (7,438 today) to the Claude API to be labelled funny, mean,
+  heartfelt and so on, plus code in the build and on two pages waiting
+  for the labels. It was never run, so it never showed anything. Gone:
+  the script and its tests, the build's reading of the labels and the
+  awards made from them, the three places the pages would have shown
+  them, and its backup in `publish.py`. About 850 lines.
+- **What a member sees:** nothing changes. The comment awards counted from
+  the text are untouched.
+- **The data** changes by one unused flag: built from the real exports
+  with the old scripts and the new, in temp copies, the four season and
+  career files differ only by `hasSentiment: false` being gone, the other
+  eight files are byte-for-byte the same, and so are the season pages. It
+  reaches members at the next publish; the pages work with either.
+- **Tidied, outside the repo's files:** 36 local branches already merged
+  into `main`, the `viewer-invites` branch (finished 2026-09-22, never
+  switched on) and a clean worktree the desktop app had left. All of the
+  branches are in a backup bundle kept outside the repo.
+- **Verified:** the suite passes (1,199: the 13 tests that went were the
+  pipeline's own). In a browser, on a stubbed copy with the real data, at
+  375px and desktop: the All-Time page shows its 7 counted comment awards
+  and 8 comment tiles, a season page its word and notes boxes, with no
+  Tone box, no "judged by" note, no console error and no sideways scroll.
+  No test was added to hold the code out: nothing calls it. Not run: a
+  publish, which needs the user's go-ahead.
+
 ## 2026-11-30 (follow-up 9): the docs, sorted by what they're for
 
 - **Asked:** the review's docs chunk, after the user asked whether its
