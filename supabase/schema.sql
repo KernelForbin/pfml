@@ -28,6 +28,14 @@
 -- scripts/publish.py and scripts/invites.py bypasses these rules, so it must
 -- never be put in the site.
 
+-- Each function is written once, where it first belonged, with the body it
+-- has now. Some of those bodies name tables and functions made further down
+-- this file, so bodies aren't checked as each one is created (pg_dump sets
+-- the same, for the same reason). They are checked together once everything
+-- exists: scripts/sql_checks.py loads this file, then recreates every
+-- function from its stored text with the check back on.
+set check_function_bodies = off;
+
 -- ---------------------------------------------------------------- tables
 
 create table if not exists public.players (
@@ -245,15 +253,16 @@ create table if not exists public.site_submission_owners (
   unique (round_id, user_id)               -- one track per member per round
 );
 
--- Takes a submission, or swaps the track on the caller's existing one (the
--- tag stays, so their Music League note stays right). The round row is
--- locked first, so two submissions at once can't draw the same tag.
+-- Takes a submission, as before, and now: only from a service the round
+-- takes, and, in a round that blocks repeats, only through
+-- submit_described, which checks the track against the round first.
 create or replace function public.submit_track(p_round uuid, p_platform text, p_track text)
 returns text language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   r public.site_rounds%rowtype;
   mine uuid;
+  have int;
   new_tag text;
 begin
   if not public.is_member() then
@@ -263,17 +272,37 @@ begin
   if not found then
     raise exception 'That round doesn''t exist.';
   end if;
+  if now() < r.opens_at then
+    raise exception 'This round hasn''t opened yet.';
+  end if;
   if r.closed_at is not null or now() >= r.closes_at then
     raise exception 'Submissions for this round are closed.';
+  end if;
+  if exists (select 1 from public.site_seasons s where s.key = r.season_key)
+     and not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
+                      where p.season_key = r.season_key and m.user_id = uid) then
+    raise exception 'You aren''t playing this season. Ask a commissioner to add you.';
   end if;
   if not ((p_platform = 'spotify'    and p_track ~ '^[A-Za-z0-9]{22}$') or
           (p_platform = 'youtube'    and p_track ~ '^[A-Za-z0-9_-]{11}$') or
           (p_platform = 'soundcloud' and p_track ~ '^[a-z0-9_-]{1,100}/[a-z0-9_-]{1,200}$')) then
     raise exception 'That isn''t a Spotify, YouTube or SoundCloud track the site can use.';
   end if;
+  if not (p_platform = any(r.services)) then
+    raise exception 'This round takes % tracks only.',
+      (select string_agg(case x when 'spotify' then 'Spotify' when 'youtube' then 'YouTube' else 'SoundCloud' end, ' and ')
+         from unnest(r.services) x);
+  end if;
+  if r.repeat_rule in ('block_song', 'block_artist') and current_setting('pfml.checked_round', true) is distinct from p_round::text then
+    raise exception 'This round checks repeats as a track goes in. Reload the page and send it again.';
+  end if;
 
-  select o.submission_id into mine from public.site_submission_owners o
-   where o.round_id = p_round and o.user_id = uid;
+  select count(*) into have from public.site_submission_owners o where o.round_id = p_round and o.user_id = uid;
+  -- one song a round: sending again swaps it
+  if r.songs_per_round = 1 and have > 0 then
+    select o.submission_id into mine from public.site_submission_owners o
+     where o.round_id = p_round and o.user_id = uid limit 1;
+  end if;
 
   if exists (select 1 from public.site_submissions s
               where s.round_id = p_round and s.platform = p_platform and s.track = p_track
@@ -287,6 +316,9 @@ begin
     return new_tag;
   end if;
 
+  if have >= r.songs_per_round then
+    raise exception 'You''ve sent all % of your tracks for this round. Remove one to send another.', r.songs_per_round;
+  end if;
   if (select count(*) from public.site_submissions where round_id = p_round) >= 150 then
     raise exception 'This round is full.';
   end if;
@@ -300,19 +332,20 @@ begin
   values (p_round, new_tag, p_platform, p_track) returning id into mine;
   insert into public.site_submission_owners (submission_id, round_id, user_id)
   values (mine, p_round, uid);
+  perform public.site_round_finish_early(p_round);
   return new_tag;
 end;
 $$;
 
--- The caller's own submission for a round, if any: the only way anyone
--- sees which track is theirs.
 create or replace function public.my_submission(p_round uuid)
-returns table (tag text, platform text, track text)
+returns table (tag text, platform text, track text, note text, note_in_voting boolean)
 language sql stable security definer set search_path = public as $$
-  select s.tag, s.platform, s.track
+  select s.tag, s.platform, s.track, coalesce(n.note, ''), coalesce(n.in_voting, false)
     from public.site_submissions s
     join public.site_submission_owners o on o.submission_id = s.id
-   where o.round_id = p_round and o.user_id = auth.uid();
+    left join public.site_submission_notes n on n.submission_id = s.id
+   where o.round_id = p_round and o.user_id = auth.uid()
+   order by s.tag;
 $$;
 
 -- Takes the caller's own submission back, while the round is still open.
@@ -456,14 +489,14 @@ begin
 end;
 $$;
 
--- Whether the caller's own track has its fingerprint (a pick sent before
--- this existed, or from an out-of-date page, doesn't yet).
+-- Whether every one of the caller's tracks in a round has its description
+-- (the repeat check's fingerprint).
 create or replace function public.my_submission_described(p_round uuid)
 returns boolean language sql stable security definer set search_path = public as $$
-  select exists (select 1 from public.site_submissions s
-                   join public.site_submission_owners o on o.submission_id = s.id
-                  where o.round_id = p_round and o.user_id = auth.uid()
-                    and s.fp_for = s.platform || ':' || s.track);
+  select not exists (select 1 from public.site_submissions s
+                       join public.site_submission_owners o on o.submission_id = s.id
+                      where o.round_id = p_round and o.user_id = auth.uid()
+                        and s.fp_for is distinct from s.platform || ':' || s.track);
 $$;
 
 -- The strongest kind of repeat between a pick (m_) and one submission (o_),
@@ -609,18 +642,22 @@ alter table public.site_rounds add constraint site_rounds_voting_shape check (
   and votes_on_site = (voting_closes_at is not null)
   and (voting_closes_at is null or voting_closes_at > closes_at));
 
--- Site voting is chosen when a round is opened and never changes after; the
--- rules can change only while submissions are still open.
+-- The rules, as before, plus: how many songs a round takes can't change
+-- once it has opened, and the downvotes freeze with the other voting rules
+-- when submissions close.
 create or replace function public.site_rounds_voting_fixed()
 returns trigger language plpgsql set search_path = public as $$
 begin
   if new.votes_on_site is distinct from old.votes_on_site then
     raise exception 'Voting on the site is chosen when a round is opened, and can''t be changed after.';
   end if;
-  if (new.point_budget, new.max_per_track, new.nonvoters_keep_points)
-       is distinct from (old.point_budget, old.max_per_track, old.nonvoters_keep_points)
+  if (new.point_budget, new.max_per_track, new.nonvoters_keep_points, new.downvotes, new.max_down_per_track)
+       is distinct from (old.point_budget, old.max_per_track, old.nonvoters_keep_points, old.downvotes, old.max_down_per_track)
      and (old.closed_at is not null or now() >= old.closes_at) then
     raise exception 'The voting rules can''t change once submissions have closed.';
+  end if;
+  if new.songs_per_round is distinct from old.songs_per_round and now() >= old.opens_at then
+    raise exception 'How many songs a round takes can''t change once it has opened.';
   end if;
   return new;
 end;
@@ -648,11 +685,11 @@ create index if not exists site_votes_round on public.site_votes (round_id, user
 alter table public.site_votes enable row level security;
 revoke all on table public.site_votes from anon, authenticated;
 
--- Where a round is: 'submitting', then 'voting' and 'finished' for a round
--- that votes here, or 'closed' for one that votes in Music League.
+-- Where a round is: 'upcoming' before it opens, then as before.
 create or replace function public.site_round_phase(p_round uuid)
 returns text language sql stable security definer set search_path = public as $$
   select case
+    when now() < r.opens_at then 'upcoming'
     when r.closed_at is null and now() < r.closes_at then 'submitting'
     when not r.votes_on_site then 'closed'
     when r.voting_closed_at is null and now() < r.voting_closes_at then 'voting'
@@ -680,16 +717,14 @@ returns text language sql immutable set search_path = public as $$
   end;
 $$;
 
--- The caller's ballot, replacing any earlier one, while voting is open:
--- [{"submission": "<id>", "points": 3, "comment": "..."}]. Only someone
--- with a track in the round votes; a comment can go on any track, their own
--- included, with or without points.
+-- The caller's ballot, as before, and now: a Spectator votes too, with no
+-- track of their own.
 create or replace function public.cast_ballot(p_round uuid, p_ballot jsonb)
 returns void language plpgsql security definer set search_path = public as $$
 declare
   uid uuid := auth.uid();
   r public.site_rounds%rowtype;
-  mine uuid;
+  mine uuid[];
   sids uuid[];
   pts int[];
   cmts text[];
@@ -705,11 +740,12 @@ begin
   if public.site_round_phase(p_round) <> 'voting' then
     raise exception 'Voting for this round isn''t open.';
   end if;
-  select o.submission_id into mine from public.site_submission_owners o
+  select array_agg(o.submission_id) into mine from public.site_submission_owners o
    where o.round_id = p_round and o.user_id = uid;
-  if mine is null then
-    raise exception 'Only players with a track in this round can vote.';
+  if mine is null and public.site_user_role(p_round, uid) is distinct from 'spectator' then
+    raise exception 'Only players with a track in this round, and its Spectators, can vote.';
   end if;
+  mine := coalesce(mine, '{}');
   if jsonb_typeof(p_ballot) is distinct from 'array' or jsonb_array_length(p_ballot) > 150 then
     raise exception 'The ballot doesn''t add up. Reload the page and try again.';
   end if;
@@ -730,8 +766,8 @@ begin
     raise exception 'A comment can be at most 2000 characters.';
   end if;
 
-  problem := public.ballot_problem(r.point_budget, r.max_per_track, pts,
-                                   array(select s = mine from unnest(sids) s));
+  problem := public.ballot_problem(r.point_budget, r.max_per_track, r.downvotes, r.max_down_per_track, pts,
+                                   array(select s = any(mine) from unnest(sids) s));
   if problem is not null then
     raise exception '%', problem;
   end if;
@@ -740,7 +776,8 @@ begin
   insert into public.site_votes (round_id, submission_id, user_id, points, comment)
   select p_round, t.sid, uid, t.p, t.c
     from unnest(sids, pts, cmts) as t(sid, p, c)
-   where t.p > 0 or t.c <> '';
+   where t.p <> 0 or t.c <> '';
+  perform public.site_round_finish_early(p_round);
 end;
 $$;
 
@@ -763,23 +800,23 @@ returns setof text language sql stable security definer set search_path = public
    order by m.competitor_id;
 $$;
 
--- Once voting has closed, and only then: every track's submitter and
--- score. points is what counts; earned is what voters gave it, which a
--- submitter who didn't vote loses unless the round says otherwise.
+-- The results, as before, and now: a submitter who didn't vote keeps only
+-- the downvotes their track got, as Music League does (when the round says
+-- not voting costs them).
 create or replace function public.site_round_results(p_round uuid)
 returns table (submission_id uuid, competitor_id text, points int, earned int, voted boolean)
 language sql stable security definer set search_path = public as $$
   select s.id, m.competitor_id,
          case when exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id)
                    or r.nonvoters_keep_points
-              then coalesce(t.total, 0) else 0 end,
+              then coalesce(t.total, 0) else coalesce(t.down, 0) end,
          coalesce(t.total, 0),
          exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id)
     from public.site_submissions s
     join public.site_rounds r on r.id = s.round_id
     left join public.site_submission_owners o on o.submission_id = s.id
     left join public.members m on m.user_id = o.user_id
-    left join (select v.submission_id, sum(v.points)::int as total
+    left join (select v.submission_id, sum(v.points)::int as total, sum(least(v.points, 0))::int as down
                  from public.site_votes v where v.round_id = p_round
                 group by v.submission_id) t on t.submission_id = s.id
    where s.round_id = p_round and public.is_member()
@@ -817,21 +854,41 @@ grant execute on function public.site_round_votes(uuid) to authenticated;
 -- supabase/migrations/2026-10-25_site_rounds_export.sql adds the same to the
 -- live project. README, Site rounds in the stats.
 
+-- Finished rounds voted here, for publish.py, as before, and now: what
+-- each hid from its Spectators, and their guesses.
 create or replace function public.site_rounds_export()
 returns jsonb language sql stable security definer set search_path = public as $$
   select jsonb_build_object(
     'rounds', coalesce((
       select jsonb_agg(jsonb_build_object(
         'id', r.id, 'season_key', r.season_key, 'name', r.name, 'prompt', r.prompt,
-        'created_at', r.created_at, 'voting_ended_at', coalesce(r.voting_closed_at, r.voting_closes_at),
+        'created_at', r.opens_at, 'voting_ended_at', coalesce(r.voting_closed_at, r.voting_closes_at),
         'spotify_playlist', r.spotify_playlist, 'point_budget', r.point_budget,
         'nonvoters_keep_points', r.nonvoters_keep_points,
+        'hide_prompt', r.hide_prompt, 'hide_prompter', r.hide_prompter,
+        -- the Spectators' guesses (README, Hidden prompts and guesses)
+        'guesses', coalesce((
+          select jsonb_agg(jsonb_build_object(
+            'spectator', m.competitor_id, 'guess', g.guess, 'prompter', g.prompter, 'score', g.score,
+            'prompter_correct', g.prompter is not null and exists (
+              select 1 from public.site_round_prompters p where p.round_id = r.id and p.competitor_id = g.prompter))
+            order by m.competitor_id)
+            from public.site_prompt_guesses g
+            join public.members m on m.user_id = g.user_id
+           where g.round_id = r.id), '[]'::jsonb),
+        -- who voted without a track (README, Spectators' podium points)
+        'spectators', coalesce((
+          select jsonb_agg(p.competitor_id order by p.competitor_id)
+            from public.site_season_players p
+           where p.season_key = r.season_key
+             and public.site_round_role(r.id, p.competitor_id) = 'spectator'), '[]'::jsonb),
         'submissions', coalesce((
           select jsonb_agg(jsonb_build_object(
             'id', s.id, 'tag', s.tag, 'platform', s.platform, 'track', s.track,
             'title', s.title, 'artist', s.artist, 'spotify_match', s.spotify_match,
-            'position', s.position, 'submitter', m.competitor_id) order by s.tag)
+            'position', s.position, 'note', coalesce(n.note, ''), 'submitter', m.competitor_id) order by s.tag)
             from public.site_submissions s
+            left join public.site_submission_notes n on n.submission_id = s.id
             left join public.site_submission_owners o on o.submission_id = s.id
             left join public.members m on m.user_id = o.user_id
            where s.round_id = r.id), '[]'::jsonb),
@@ -842,10 +899,11 @@ returns jsonb language sql stable security definer set search_path = public as $
             from public.site_votes v
             join public.members m on m.user_id = v.user_id
            where v.round_id = r.id), '[]'::jsonb)
-      ) order by r.created_at)
+      ) order by r.opens_at, r.created_at)
         from public.site_rounds r
        where r.votes_on_site and public.site_round_phase(r.id) = 'finished'), '[]'::jsonb),
-    'players', coalesce((select jsonb_object_agg(p.competitor_id, p.name) from public.players p), '{}'::jsonb));
+    'players', coalesce((select jsonb_object_agg(p.competitor_id, p.name) from public.players p), '{}'::jsonb),
+    'seasons', coalesce((select jsonb_object_agg(s.key, s.name) from public.site_seasons s), '{}'::jsonb));
 $$;
 
 revoke all on function public.site_rounds_export() from public, anon, authenticated;
@@ -949,17 +1007,8 @@ begin
 end;
 $$;
 
--- What's due now, claimed so no other run sends it: for the sender only
--- (send-reminders, with the secret key). p_channels is what the sender can
--- send ('push', and 'email' once it has an email key). Who gets what:
---   round_open      everyone, for a round opened in the last 6 hours (so one
---                   open before reminders existed isn't announced late)
---   playlist_ready  everyone, for playlists built in the last 12 hours
---   vote_*          a round voted on the site, during voting: only players
---                   with a track in it who haven't voted. Of halfway, 5, 2
---                   and 1 hour left, only the latest that's passed, and none
---                   from before voting opened, so a late run never sends a
---                   pile and a short window never says "5 hours" with 3 left.
+-- The reminder finder, as before, and now: nothing for a paused season,
+-- and nothing to anyone sitting the round out.
 create or replace function public.reminders_claim(p_channels text[])
 returns table (round_id uuid, kind text, user_id uuid, channel text, round_name text,
                closes_at timestamptz, email text, subscriptions jsonb)
@@ -967,17 +1016,20 @@ language sql security definer set search_path = public as $$
   with rounds as (
     select r.*, public.site_round_phase(r.id) as phase,
            coalesce(r.closed_at, r.closes_at) as voting_opened
-      from public.site_rounds r),
+      from public.site_rounds r
+     where not public.site_season_paused(r.season_key)),
   targets as (
     select r.id as round_id, 'round_open'::text as kind, m.user_id
       from rounds r cross join public.members m
-     where r.phase = 'submitting' and r.created_at > now() - interval '6 hours'
+     where r.phase = 'submitting' and r.opens_at > now() - interval '6 hours'
+       and public.site_round_role(r.id, m.competitor_id) = 'dj'
+       and not public.site_sitting_out(r.id, m.competitor_id)
     union all
     select r.id, 'playlist_ready', m.user_id
       from rounds r cross join public.members m
      where r.playlists_built_at is not null and r.playlists_built_at > now() - interval '12 hours'
     union all
-    select r.id, k.kind, o.user_id
+    select r.id, k.kind, w.user_id
       from rounds r
       cross join lateral (
         select t.kind from (values
@@ -987,9 +1039,15 @@ language sql security definer set search_path = public as $$
             ('vote_1h', r.voting_closes_at - interval '1 hour')) as t(kind, due)
          where t.due <= now() and t.due >= r.voting_opened
          order by t.due desc limit 1) k
-      join public.site_submission_owners o on o.round_id = r.id
+      join (select o.round_id, o.user_id from public.site_submission_owners o
+            union
+            select x.id, m.user_id from public.site_rounds x
+              join public.site_season_players p on p.season_key = x.season_key
+              join public.members m on m.competitor_id = p.competitor_id
+             where public.site_round_role(x.id, p.competitor_id) = 'spectator'
+               and not public.site_sitting_out(x.id, p.competitor_id)) w on w.round_id = r.id
      where r.phase = 'voting'
-       and not exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = o.user_id)),
+       and not exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = w.user_id)),
   -- only the kinds the member wants (all, unless they turned one off)
   chosen as (
     select t.* from targets t
@@ -1011,7 +1069,11 @@ language sql security definer set search_path = public as $$
     select w.round_id, w.kind, w.user_id, w.channel from wanted w
     on conflict do nothing
     returning reminders_sent.round_id, reminders_sent.kind, reminders_sent.user_id, reminders_sent.channel)
-  select c.round_id, c.kind, c.user_id, c.channel, r.name,
+  select c.round_id, c.kind, c.user_id, c.channel,
+         case when public.site_hides_from(c.round_id, c.user_id, 'prompt')
+              then coalesce((select s.name || ', ' from public.site_seasons s where s.key = r.season_key), '')
+                   || public.site_round_public_name(r.id)
+              else r.name end,
          case when c.kind like 'vote%' then r.voting_closes_at else r.closes_at end,
          case when c.channel = 'email' then (select u.email from auth.users u where u.id = c.user_id) end,
          case when c.channel = 'push' then (
@@ -1033,26 +1095,24 @@ returns void language sql security definer set search_path = public as $$
   on conflict (user_id) do update set email_on = false;
 $$;
 
--- The caller's choices, for the bell's switches.
 create or replace function public.my_notification_choices()
-returns table (round_open boolean, playlist_ready boolean, replies boolean, reactions boolean, voting boolean)
+returns table (round_open boolean, playlist_ready boolean, replies boolean, reactions boolean, voting boolean,
+               announcements boolean)
 language sql stable security definer set search_path = public as $$
   select coalesce(s.round_open, true), coalesce(s.playlist_ready, true), coalesce(s.replies, true),
-         coalesce(s.reactions, true), coalesce(s.voting, true)
+         coalesce(s.reactions, true), coalesce(s.voting, true), coalesce(s.announcements, true)
     from (select 1) one
     left join public.reminder_settings s on s.user_id = auth.uid()
    where public.is_member();
 $$;
 
--- One of the caller's switches; only these five names, so the column name
--- in the update can only ever be one of them.
 create or replace function public.set_notification_choice(p_kind text, p_on boolean)
 returns void language plpgsql security definer set search_path = public as $$
 begin
   if not public.is_member() then
     raise exception 'Only league members have notifications.';
   end if;
-  if p_kind is null or p_kind not in ('round_open', 'playlist_ready', 'replies', 'reactions', 'voting') or p_on is null then
+  if p_kind is null or p_kind not in ('round_open', 'playlist_ready', 'replies', 'reactions', 'voting', 'announcements') or p_on is null then
     raise exception 'That isn''t a notification you can turn on or off.';
   end if;
   insert into public.reminder_settings (user_id) values (auth.uid()) on conflict (user_id) do nothing;
@@ -1187,15 +1247,12 @@ drop policy if exists "commissioners edit site rounds" on public.site_rounds;
 create policy "commissioners edit site rounds" on public.site_rounds
   for update to authenticated using (public.is_commissioner()) with check (public.is_commissioner());
 
--- What anyone signed in (the admin included) can't do to a round's times:
--- reopen submissions or voting once they've closed, move a deadline into
--- the past, or move a closed round to another season. Closing early takes
--- the database's clock, not the browser's. Scripts and the SQL Editor (not
--- the 'authenticated' role) are left alone, so a mistake can still be fixed
--- by hand.
+-- The times guard, as before, and now: nobody signed in moves a deadline
+-- while the season is paused.
 create or replace function public.site_rounds_times_guard()
 returns trigger language plpgsql set search_path = public as $$
 declare
+  started boolean;
   subs_closed boolean;
   votes_closed boolean;
 begin
@@ -1203,12 +1260,39 @@ begin
     return new;
   end if;
   if tg_op = 'INSERT' then
+    if exists (select 1 from public.site_seasons s where s.key = new.season_key) then
+      raise exception 'Add a round to this season from its section on the Commissioner page.';
+    end if;
+    if new.votes_on_site then
+      raise exception 'Only a season set up on the site votes on the site.';
+    end if;
     if new.closes_at <= now() then
       raise exception 'The closing time has to be in the future.';
     end if;
+    new.opens_at := now();
     new.closed_at := null;
     new.voting_closed_at := null;
     return new;
+  end if;
+
+  if (new.opens_at, new.closes_at, new.closed_at, new.voting_closes_at, new.voting_closed_at)
+     is distinct from (old.opens_at, old.closes_at, old.closed_at, old.voting_closes_at, old.voting_closed_at)
+     and public.site_season_paused(old.season_key) then
+    raise exception 'The league is paused. Resume it before changing a deadline.';
+  end if;
+
+  started := now() >= old.opens_at;
+  if new.opens_at is distinct from old.opens_at then
+    if started then
+      raise exception 'This round has opened, so its opening time can''t change.';
+    end if;
+    if new.opens_at <= now() then
+      raise exception 'The opening time has to be in the future.';
+    end if;
+  end if;
+  if new.season_key is distinct from old.season_key
+     and exists (select 1 from public.site_seasons s where s.key in (old.season_key, new.season_key)) then
+    raise exception 'A round can''t move into or out of a season set up on the site.';
   end if;
 
   subs_closed := old.closed_at is not null or now() >= old.closes_at;
@@ -1222,6 +1306,9 @@ begin
     raise exception 'The closing time has to be in the future.';
   end if;
   if new.closed_at is distinct from old.closed_at then
+    if not started then
+      raise exception 'This round hasn''t opened yet.';
+    end if;
     new.closed_at := now();
   end if;
 
@@ -1306,17 +1393,6 @@ alter table public.site_rounds drop constraint if exists site_rounds_opens_first
 alter table public.site_rounds add constraint site_rounds_opens_first check (opens_at < closes_at);
 create index if not exists site_rounds_season_opens on public.site_rounds (season_key, opens_at);
 
--- Where a round is: 'upcoming' before it opens, then as before.
-create or replace function public.site_round_phase(p_round uuid)
-returns text language sql stable security definer set search_path = public as $$
-  select case
-    when now() < r.opens_at then 'upcoming'
-    when r.closed_at is null and now() < r.closes_at then 'submitting'
-    when not r.votes_on_site then 'closed'
-    when r.voting_closed_at is null and now() < r.voting_closes_at then 'voting'
-    else 'finished' end
-    from public.site_rounds r where r.id = p_round;
-$$;
 
 -- A number of days later on the league's clock, so a deadline stays at the
 -- same time of day in Eastern time across a daylight-saving change.
@@ -1325,10 +1401,9 @@ returns timestamptz language sql stable set search_path = public as $$
   select ((p_at at time zone 'America/New_York') + make_interval(days => p_days)) at time zone 'America/New_York';
 $$;
 
--- Lays out a season's rounds that haven't opened, one after another in
--- their order: each opens when the round before it closes voting, takes the
--- season's days to submit, then its days to vote. Before any round has
--- opened, the first keeps its first-playlist time.
+-- Lays out a season's rounds that haven't opened, as before, and now: each
+-- with its own days when it has them, and, while the season is paused,
+-- none opening before the pause's held end.
 create or replace function public.site_season_reschedule(p_season text)
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -1337,39 +1412,44 @@ declare
   prev_vote timestamptz;
   opens timestamptz;
   closes timestamptz;
+  held timestamptz;
 begin
   select * into s from public.site_seasons where key = p_season;
   if not found then return; end if;
+  perform public.site_quiet();
+  select public.site_add_days(p.started_at, p.hold_days) into held from public.site_season_pauses p
+   where p.season_key = p_season and p.ended_at is null and p.started_at is not null;
   select x.voting_closes_at into prev_vote from public.site_rounds x
    where x.season_key = p_season and x.opens_at <= now() order by x.opens_at desc limit 1;
-  for r in select x.id, x.closes_at from public.site_rounds x
+  for r in select x.id, x.closes_at, coalesce(x.submit_days, s.submit_days) as sd, coalesce(x.vote_days, s.vote_days) as vd
+             from public.site_rounds x
             where x.season_key = p_season and x.opens_at > now() order by x.opens_at, x.created_at, x.id loop
     if prev_vote is null then
       closes := r.closes_at;
-      opens := greatest(now(), public.site_add_days(closes, -s.submit_days));
+      opens := greatest(now(), public.site_add_days(closes, -r.sd));
     else
-      opens := greatest(now(), prev_vote);
-      closes := public.site_add_days(opens, s.submit_days);
+      opens := greatest(now(), prev_vote, held);
+      closes := public.site_add_days(opens, r.sd);
     end if;
-    prev_vote := public.site_add_days(closes, s.vote_days);
+    prev_vote := public.site_add_days(closes, r.vd);
     update public.site_rounds set opens_at = opens, closes_at = closes, voting_closes_at = prev_vote where id = r.id;
   end loop;
 end;
 $$;
 
--- Moves every round of a season that hasn't opened yet earlier by p_by
--- (Speedy: the time a finished phase saved).
+-- Speedy's shift, as before, made quietly.
 create or replace function public.site_season_shift(p_season text, p_by interval)
-returns void language sql security definer set search_path = public as $$
+returns void language plpgsql security definer set search_path = public as $$
+begin
+  perform public.site_quiet();
   update public.site_rounds
      set opens_at = greatest(now(), opens_at - p_by), closes_at = closes_at - p_by, voting_closes_at = voting_closes_at - p_by
    where season_key = p_season and opens_at > now();
+end;
 $$;
 
--- Accelerated and Speedy: once everyone playing who has joined the site has
--- a track in, submissions close; once everyone with a track has voted,
--- voting closes. Speedy also moves the rest of the season up by the time
--- saved. Steady waits for the deadlines.
+-- Accelerated and Speedy, as before, and now: never while the season is
+-- paused, and never waiting on someone sitting the round out.
 create or replace function public.site_round_finish_early(p_round uuid)
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -1379,13 +1459,17 @@ declare
 begin
   select * into r from public.site_rounds where id = p_round for update;
   select * into s from public.site_seasons where key = r.season_key;
-  if not found or s.timing = 'steady' then return; end if;
+  if not found or s.timing = 'steady' or public.site_season_paused(s.key) then return; end if;
+  perform public.site_quiet();
   if public.site_round_phase(p_round) = 'submitting' then
     if not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                    where p.season_key = s.key)
+                    where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'dj'
+                      and not public.site_sitting_out(p_round, p.competitor_id))
        or exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                   where p.season_key = s.key
-                     and not exists (select 1 from public.site_submission_owners o where o.round_id = p_round and o.user_id = m.user_id)) then
+                   where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'dj'
+                     and not public.site_sitting_out(p_round, p.competitor_id)
+                     and (select count(*) from public.site_submission_owners o
+                           where o.round_id = p_round and o.user_id = m.user_id) < r.songs_per_round) then
       return;
     end if;
     saved := r.closes_at - now();
@@ -1399,7 +1483,11 @@ begin
   elsif public.site_round_phase(p_round) = 'voting' then
     if exists (select 1 from public.site_submission_owners o
                 where o.round_id = p_round
-                  and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id)) then
+                  and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id))
+       or exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
+                   where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'spectator'
+                     and not public.site_sitting_out(p_round, p.competitor_id)
+                     and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = m.user_id)) then
       return;
     end if;
     saved := r.voting_closes_at - now();
@@ -1411,325 +1499,12 @@ begin
 end;
 $$;
 
--- Takes a submission, as before, and now: not before the round opens, only
--- from someone playing when the season was set up on the site, and, when
--- it's the last track in, closes submissions early (Accelerated, Speedy).
-create or replace function public.submit_track(p_round uuid, p_platform text, p_track text)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  r public.site_rounds%rowtype;
-  mine uuid;
-  new_tag text;
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can submit.';
-  end if;
-  select * into r from public.site_rounds where id = p_round for update;
-  if not found then
-    raise exception 'That round doesn''t exist.';
-  end if;
-  if now() < r.opens_at then
-    raise exception 'This round hasn''t opened yet.';
-  end if;
-  if r.closed_at is not null or now() >= r.closes_at then
-    raise exception 'Submissions for this round are closed.';
-  end if;
-  if exists (select 1 from public.site_seasons s where s.key = r.season_key)
-     and not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                      where p.season_key = r.season_key and m.user_id = uid) then
-    raise exception 'You aren''t playing this season. Ask a commissioner to add you.';
-  end if;
-  if not ((p_platform = 'spotify'    and p_track ~ '^[A-Za-z0-9]{22}$') or
-          (p_platform = 'youtube'    and p_track ~ '^[A-Za-z0-9_-]{11}$') or
-          (p_platform = 'soundcloud' and p_track ~ '^[a-z0-9_-]{1,100}/[a-z0-9_-]{1,200}$')) then
-    raise exception 'That isn''t a Spotify, YouTube or SoundCloud track the site can use.';
-  end if;
-
-  select o.submission_id into mine from public.site_submission_owners o
-   where o.round_id = p_round and o.user_id = uid;
-
-  if exists (select 1 from public.site_submissions s
-              where s.round_id = p_round and s.platform = p_platform and s.track = p_track
-                and s.id is distinct from mine) then
-    raise exception 'Someone has already submitted that track this round.';
-  end if;
-
-  if mine is not null then
-    update public.site_submissions set platform = p_platform, track = p_track
-     where id = mine returning tag into new_tag;
-    return new_tag;
-  end if;
-
-  if (select count(*) from public.site_submissions where round_id = p_round) >= 150 then
-    raise exception 'This round is full.';
-  end if;
-  loop
-    new_tag := substr('ABCDEFGHJKLMNPQRSTUVWXYZ', 1 + floor(random() * 24)::int, 1)
-            || (2 + floor(random() * 8)::int)::text;
-    exit when not exists (select 1 from public.site_submissions
-                           where round_id = p_round and tag = new_tag);
-  end loop;
-  insert into public.site_submissions (round_id, tag, platform, track)
-  values (p_round, new_tag, p_platform, p_track) returning id into mine;
-  insert into public.site_submission_owners (submission_id, round_id, user_id)
-  values (mine, p_round, uid);
-  perform public.site_round_finish_early(p_round);
-  return new_tag;
-end;
-$$;
-
--- The caller's ballot, as before, and now, when it's the last one in,
--- closes voting early (Accelerated, Speedy).
-create or replace function public.cast_ballot(p_round uuid, p_ballot jsonb)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  r public.site_rounds%rowtype;
-  mine uuid;
-  sids uuid[];
-  pts int[];
-  cmts text[];
-  problem text;
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can vote.';
-  end if;
-  select * into r from public.site_rounds where id = p_round;
-  if not found then
-    raise exception 'That round doesn''t exist.';
-  end if;
-  if public.site_round_phase(p_round) <> 'voting' then
-    raise exception 'Voting for this round isn''t open.';
-  end if;
-  select o.submission_id into mine from public.site_submission_owners o
-   where o.round_id = p_round and o.user_id = uid;
-  if mine is null then
-    raise exception 'Only players with a track in this round can vote.';
-  end if;
-  if jsonb_typeof(p_ballot) is distinct from 'array' or jsonb_array_length(p_ballot) > 150 then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-
-  select coalesce(array_agg((e->>'submission')::uuid), '{}'),
-         coalesce(array_agg((e->>'points')::int), '{}'),
-         coalesce(array_agg(coalesce(btrim(e->>'comment'), '')), '{}')
-    into sids, pts, cmts
-    from jsonb_array_elements(p_ballot) e;
-
-  if exists (select 1 from unnest(sids) s
-              where s is null or not exists (select 1 from public.site_submissions x
-                                              where x.id = s and x.round_id = p_round))
-     or (select count(distinct s) from unnest(sids) s) <> cardinality(sids) then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-  if exists (select 1 from unnest(cmts) c where char_length(c) > 2000) then
-    raise exception 'A comment can be at most 2000 characters.';
-  end if;
-
-  problem := public.ballot_problem(r.point_budget, r.max_per_track, pts,
-                                   array(select s = mine from unnest(sids) s));
-  if problem is not null then
-    raise exception '%', problem;
-  end if;
-
-  delete from public.site_votes where round_id = p_round and user_id = uid;
-  insert into public.site_votes (round_id, submission_id, user_id, points, comment)
-  select p_round, t.sid, uid, t.p, t.c
-    from unnest(sids, pts, cmts) as t(sid, p, c)
-   where t.p > 0 or t.c <> '';
-  perform public.site_round_finish_early(p_round);
-end;
-$$;
-
--- The reminder finder, as before, and now: a round is announced when it
--- opens (not when it was made), and a round in a season set up on the site
--- only to the people playing it.
-create or replace function public.reminders_claim(p_channels text[])
-returns table (round_id uuid, kind text, user_id uuid, channel text, round_name text,
-               closes_at timestamptz, email text, subscriptions jsonb)
-language sql security definer set search_path = public as $$
-  with rounds as (
-    select r.*, public.site_round_phase(r.id) as phase,
-           coalesce(r.closed_at, r.closes_at) as voting_opened
-      from public.site_rounds r),
-  targets as (
-    select r.id as round_id, 'round_open'::text as kind, m.user_id
-      from rounds r cross join public.members m
-     where r.phase = 'submitting' and r.opens_at > now() - interval '6 hours'
-       and (not exists (select 1 from public.site_seasons s where s.key = r.season_key)
-            or exists (select 1 from public.site_season_players p
-                        where p.season_key = r.season_key and p.competitor_id = m.competitor_id))
-    union all
-    select r.id, 'playlist_ready', m.user_id
-      from rounds r cross join public.members m
-     where r.playlists_built_at is not null and r.playlists_built_at > now() - interval '12 hours'
-    union all
-    select r.id, k.kind, o.user_id
-      from rounds r
-      cross join lateral (
-        select t.kind from (values
-            ('vote_halfway', r.voting_opened + (r.voting_closes_at - r.voting_opened) / 2),
-            ('vote_5h', r.voting_closes_at - interval '5 hours'),
-            ('vote_2h', r.voting_closes_at - interval '2 hours'),
-            ('vote_1h', r.voting_closes_at - interval '1 hour')) as t(kind, due)
-         where t.due <= now() and t.due >= r.voting_opened
-         order by t.due desc limit 1) k
-      join public.site_submission_owners o on o.round_id = r.id
-     where r.phase = 'voting'
-       and not exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = o.user_id)),
-  -- only the kinds the member wants (all, unless they turned one off)
-  chosen as (
-    select t.* from targets t
-     where coalesce((select case when t.kind = 'round_open' then rs.round_open
-                                 when t.kind = 'playlist_ready' then rs.playlist_ready
-                                 else rs.voting end
-                       from public.reminder_settings rs where rs.user_id = t.user_id), true)),
-  wanted as (
-    select t.round_id, t.kind, t.user_id, 'push'::text as channel from chosen t
-     where 'push' = any(p_channels)
-       and exists (select 1 from public.push_subscriptions s where s.user_id = t.user_id)
-    union all
-    select t.round_id, t.kind, t.user_id, 'email' from chosen t
-     where 'email' = any(p_channels)
-       and coalesce((select rs.email_on from public.reminder_settings rs where rs.user_id = t.user_id), true)
-       and exists (select 1 from auth.users u where u.id = t.user_id and u.email is not null)),
-  claimed as (
-    insert into public.reminders_sent (round_id, kind, user_id, channel)
-    select w.round_id, w.kind, w.user_id, w.channel from wanted w
-    on conflict do nothing
-    returning reminders_sent.round_id, reminders_sent.kind, reminders_sent.user_id, reminders_sent.channel)
-  select c.round_id, c.kind, c.user_id, c.channel, r.name,
-         case when c.kind like 'vote%' then r.voting_closes_at else r.closes_at end,
-         case when c.channel = 'email' then (select u.email from auth.users u where u.id = c.user_id) end,
-         case when c.channel = 'push' then (
-           select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
-             from public.push_subscriptions s where s.user_id = c.user_id) end
-    from claimed c join public.site_rounds r on r.id = c.round_id;
-$$;
-
--- Finished rounds voted here, for publish.py, as before, and now: each
--- round dated by when it opened (a season's rounds are all made at once),
--- in that order, and the names of the seasons set up on the site.
-create or replace function public.site_rounds_export()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object(
-    'rounds', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', r.id, 'season_key', r.season_key, 'name', r.name, 'prompt', r.prompt,
-        'created_at', r.opens_at, 'voting_ended_at', coalesce(r.voting_closed_at, r.voting_closes_at),
-        'spotify_playlist', r.spotify_playlist, 'point_budget', r.point_budget,
-        'nonvoters_keep_points', r.nonvoters_keep_points,
-        'submissions', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', s.id, 'tag', s.tag, 'platform', s.platform, 'track', s.track,
-            'title', s.title, 'artist', s.artist, 'spotify_match', s.spotify_match,
-            'position', s.position, 'submitter', m.competitor_id) order by s.tag)
-            from public.site_submissions s
-            left join public.site_submission_owners o on o.submission_id = s.id
-            left join public.members m on m.user_id = o.user_id
-           where s.round_id = r.id), '[]'::jsonb),
-        'votes', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'submission', v.submission_id, 'voter', m.competitor_id, 'points', v.points,
-            'comment', v.comment, 'cast_at', v.cast_at) order by v.submission_id, m.competitor_id)
-            from public.site_votes v
-            join public.members m on m.user_id = v.user_id
-           where v.round_id = r.id), '[]'::jsonb)
-      ) order by r.opens_at, r.created_at)
-        from public.site_rounds r
-       where r.votes_on_site and public.site_round_phase(r.id) = 'finished'), '[]'::jsonb),
-    'players', coalesce((select jsonb_object_agg(p.competitor_id, p.name) from public.players p), '{}'::jsonb),
-    'seasons', coalesce((select jsonb_object_agg(s.key, s.name) from public.site_seasons s), '{}'::jsonb));
-$$;
-
--- The deadline guard, as before, and now: a round's opening time can't
--- change once it has opened, or move into the past; a round can't be added
--- to, or moved into or out of, a season set up on the site except through
--- the functions below; and a round made by hand opens when it's made and
--- votes in Music League.
-create or replace function public.site_rounds_times_guard()
-returns trigger language plpgsql set search_path = public as $$
-declare
-  started boolean;
-  subs_closed boolean;
-  votes_closed boolean;
-begin
-  if current_user <> 'authenticated' then
-    return new;
-  end if;
-  if tg_op = 'INSERT' then
-    if exists (select 1 from public.site_seasons s where s.key = new.season_key) then
-      raise exception 'Add a round to this season from its section on the Commissioner page.';
-    end if;
-    if new.votes_on_site then
-      raise exception 'Only a season set up on the site votes on the site.';
-    end if;
-    if new.closes_at <= now() then
-      raise exception 'The closing time has to be in the future.';
-    end if;
-    new.opens_at := now();
-    new.closed_at := null;
-    new.voting_closed_at := null;
-    return new;
-  end if;
-
-  started := now() >= old.opens_at;
-  if new.opens_at is distinct from old.opens_at then
-    if started then
-      raise exception 'This round has opened, so its opening time can''t change.';
-    end if;
-    if new.opens_at <= now() then
-      raise exception 'The opening time has to be in the future.';
-    end if;
-  end if;
-  if new.season_key is distinct from old.season_key
-     and exists (select 1 from public.site_seasons s where s.key in (old.season_key, new.season_key)) then
-    raise exception 'A round can''t move into or out of a season set up on the site.';
-  end if;
-
-  subs_closed := old.closed_at is not null or now() >= old.closes_at;
-  if subs_closed and (new.closes_at is distinct from old.closes_at or new.closed_at is distinct from old.closed_at) then
-    raise exception 'Submissions for this round have closed, so its deadline can''t change.';
-  end if;
-  if subs_closed and new.season_key is distinct from old.season_key then
-    raise exception 'A round can''t move to another season once submissions have closed.';
-  end if;
-  if new.closes_at is distinct from old.closes_at and new.closes_at <= now() then
-    raise exception 'The closing time has to be in the future.';
-  end if;
-  if new.closed_at is distinct from old.closed_at then
-    if not started then
-      raise exception 'This round hasn''t opened yet.';
-    end if;
-    new.closed_at := now();
-  end if;
-
-  votes_closed := old.voting_closed_at is not null or (old.voting_closes_at is not null and now() >= old.voting_closes_at);
-  if votes_closed and (new.voting_closes_at is distinct from old.voting_closes_at
-                       or new.voting_closed_at is distinct from old.voting_closed_at) then
-    raise exception 'Voting for this round has closed, so its deadline can''t change.';
-  end if;
-  if new.voting_closes_at is distinct from old.voting_closes_at and new.voting_closes_at <= now() then
-    raise exception 'The voting deadline has to be in the future.';
-  end if;
-  if new.voting_closed_at is distinct from old.voting_closed_at then
-    if subs_closed is false then
-      raise exception 'Voting can''t close before submissions do.';
-    end if;
-    new.voting_closed_at := now();
-  end if;
-  return new;
-end;
-$$;
 
 -- ---------------------------------------------------------------- what commissioners call
 
--- Sets up a season: its rules, who's playing, and its rounds, laid out one
--- after another from the first playlist (when round 1's submissions close).
--- p: {key, name, description, point_budget, max_per_track,
--- nonvoters_keep_points, timing, submit_days, vote_days, first_playlist_at,
--- rounds: [{name, prompt}], players: [competitor id]}.
+-- Sets up a season, as before, and now each round may carry its own rules
+-- and days ("rules", the same keys as add_site_season_round's). The rounds
+-- are laid out with their own days, as site_season_reschedule lays them out.
 create or replace function public.create_site_season(p jsonb)
 returns text language plpgsql security definer set search_path = public as $$
 declare
@@ -1737,8 +1512,15 @@ declare
   s public.site_seasons%rowtype;
   first_close timestamptz;
   item jsonb;
+  own jsonb;
   opens timestamptz;
   closes timestamptz;
+  prev_vote timestamptz;
+  sd smallint;
+  vd smallint;
+  budget smallint;
+  down smallint;
+  rid uuid;
   n int := 0;
 begin
   if not public.is_commissioner() then
@@ -1754,8 +1536,16 @@ begin
   if jsonb_typeof(p->'rounds') is distinct from 'array' or jsonb_array_length(p->'rounds') not between 1 and 40 then
     raise exception 'A season needs between 1 and 40 rounds.';
   end if;
-  if jsonb_typeof(p->'players') is distinct from 'array' or jsonb_array_length(p->'players') < 2 then
-    raise exception 'A season needs at least 2 players.';
+  if jsonb_typeof(p->'players') is distinct from 'array'
+     or exists (select 1 from jsonb_array_elements(p->'players') e
+                 where not (jsonb_typeof(e) = 'string'
+                            or (jsonb_typeof(e) = 'object' and coalesce(e->>'id', '') <> ''
+                                and coalesce(e->>'role', 'dj') in ('dj', 'spectator')))) then
+    raise exception 'The players don''t add up. Reload the page and try again.';
+  end if;
+  if (select count(distinct coalesce(e->>'id', e #>> '{}')) from jsonb_array_elements(p->'players') e
+       where jsonb_typeof(e) = 'string' or coalesce(e->>'role', 'dj') = 'dj') < 2 then
+    raise exception 'A season needs at least 2 DJs.';
   end if;
   if btrim(coalesce(p->>'name', '')) = '' then
     raise exception 'Give the season a name.';
@@ -1763,50 +1553,81 @@ begin
   if exists (select 1 from jsonb_array_elements(p->'rounds') e where btrim(coalesce(e->>'name', '')) = '') then
     raise exception 'Every round needs a name.';
   end if;
+  if exists (select 1 from jsonb_array_elements(p->'rounds') e
+              where (e->'rules'->>'submit_days')::smallint not between 1 and 14
+                 or (e->'rules'->>'vote_days')::smallint not between 1 and 14) then
+    raise exception 'A round takes 1 to 14 days to submit and 1 to 14 to vote.';
+  end if;
   first_close := (p->>'first_playlist_at')::timestamptz;
   if first_close is null or first_close <= now() then
     raise exception 'The first playlist has to be in the future.';
   end if;
 
   insert into public.site_seasons (key, name, description, point_budget, max_per_track, nonvoters_keep_points,
-                                   timing, submit_days, vote_days)
+                                   timing, submit_days, vote_days, songs_per_round, downvotes, max_down_per_track,
+                                   services, repeat_rule)
   values (k, btrim(coalesce(p->>'name', '')), btrim(coalesce(p->>'description', '')),
           coalesce((p->>'point_budget')::smallint, 19), coalesce((p->>'max_per_track')::smallint, 5),
           coalesce((p->>'nonvoters_keep_points')::boolean, false), coalesce(p->>'timing', 'steady'),
-          coalesce((p->>'submit_days')::smallint, 2), coalesce((p->>'vote_days')::smallint, 5))
+          coalesce((p->>'submit_days')::smallint, 2), coalesce((p->>'vote_days')::smallint, 5),
+          coalesce((p->>'songs_per_round')::smallint, 1), coalesce((p->>'downvotes')::smallint, 0),
+          coalesce((p->>'max_down_per_track')::smallint, 0),
+          coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), '{spotify,youtube,soundcloud}'),
+          coalesce(p->>'repeat_rule', 'warn'))
   returning * into s;
-  insert into public.site_season_players (season_key, competitor_id)
-  select distinct k, x from jsonb_array_elements_text(p->'players') x;
+  insert into public.site_season_players (season_key, competitor_id, role)
+  select distinct on (x.id) k, x.id, x.role
+    from (select coalesce(e->>'id', e #>> '{}') as id,
+                 case when jsonb_typeof(e) = 'object' then coalesce(e->>'role', 'dj') else 'dj' end as role
+            from jsonb_array_elements(p->'players') e) x;
 
   for item in select e from jsonb_array_elements(p->'rounds') e loop
     n := n + 1;
+    own := coalesce(item->'rules', '{}'::jsonb);
+    sd := (own->>'submit_days')::smallint;
+    vd := (own->>'vote_days')::smallint;
     if n = 1 then
       closes := first_close;
-      opens := greatest(now(), public.site_add_days(closes, -s.submit_days));
+      opens := greatest(now(), public.site_add_days(closes, -coalesce(sd, s.submit_days)));
     else
-      opens := public.site_add_days(closes, s.vote_days);
-      closes := public.site_add_days(opens, s.submit_days);
+      opens := prev_vote;
+      closes := public.site_add_days(opens, coalesce(sd, s.submit_days));
     end if;
+    prev_vote := public.site_add_days(closes, coalesce(vd, s.vote_days));
+    budget := coalesce((own->>'point_budget')::smallint, s.point_budget);
+    down := coalesce((own->>'downvotes')::smallint, s.downvotes);
     insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                    point_budget, max_per_track, nonvoters_keep_points)
-    values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true,
-            public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points);
+                                    point_budget, max_per_track, nonvoters_keep_points,
+                                    songs_per_round, downvotes, max_down_per_track, services, repeat_rule,
+                                    hide_prompt, hide_prompter, submit_days, vote_days)
+    values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true, prev_vote,
+            budget, least(coalesce((own->>'max_per_track')::smallint, s.max_per_track), budget),
+            coalesce((own->>'nonvoters_keep_points')::boolean, s.nonvoters_keep_points),
+            coalesce((own->>'songs_per_round')::smallint, s.songs_per_round), down,
+            least(coalesce((own->>'max_down_per_track')::smallint, s.max_down_per_track), down),
+            coalesce((select array_agg(x) from jsonb_array_elements_text(own->'services') x), s.services),
+            coalesce(own->>'repeat_rule', s.repeat_rule),
+            coalesce((item->>'hide_prompt')::boolean, false), coalesce((item->>'hide_prompter')::boolean, false), sd, vd)
+    returning id into rid;
+    perform public.site_round_people_apply(rid, item->'roles', item->'prompters');
   end loop;
   return k;
 end;
 $$;
 
--- Changes a season's details, rules or timing. Rules reach every round
--- whose submissions haven't closed; days and order reach the rounds that
--- haven't opened, which are laid out again.
+-- A season's change, as before, reaching only the rounds that still match
+-- what the season was. A round's most on one song is held to its points,
+-- and its most downvotes on one song to its downvotes.
 create or replace function public.update_site_season(p_key text, p jsonb)
 returns void language plpgsql security definer set search_path = public as $$
 declare
+  o public.site_seasons%rowtype;
   s public.site_seasons%rowtype;
 begin
   if not public.is_commissioner() then
     raise exception 'Only the admin or a commissioner can change a season.';
   end if;
+  select * into o from public.site_seasons where key = p_key for update;
   update public.site_seasons set
     name = btrim(coalesce(p->>'name', name)),
     description = btrim(coalesce(p->>'description', description)),
@@ -1815,56 +1636,40 @@ begin
     nonvoters_keep_points = coalesce((p->>'nonvoters_keep_points')::boolean, nonvoters_keep_points),
     timing = coalesce(p->>'timing', timing),
     submit_days = coalesce((p->>'submit_days')::smallint, submit_days),
-    vote_days = coalesce((p->>'vote_days')::smallint, vote_days)
+    vote_days = coalesce((p->>'vote_days')::smallint, vote_days),
+    songs_per_round = coalesce((p->>'songs_per_round')::smallint, songs_per_round),
+    downvotes = coalesce((p->>'downvotes')::smallint, downvotes),
+    max_down_per_track = coalesce((p->>'max_down_per_track')::smallint, max_down_per_track),
+    services = coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), services),
+    repeat_rule = coalesce(p->>'repeat_rule', repeat_rule)
    where key = p_key
   returning * into s;
   if not found then
     raise exception 'That season doesn''t exist.';
   end if;
-  update public.site_rounds set point_budget = s.point_budget, max_per_track = s.max_per_track,
-                                nonvoters_keep_points = s.nonvoters_keep_points
-   where season_key = p_key and closed_at is null and now() < closes_at;
+  update public.site_rounds r set
+    point_budget = n.budget,
+    max_per_track = least(case when r.max_per_track = o.max_per_track then s.max_per_track else r.max_per_track end, n.budget),
+    nonvoters_keep_points = case when r.nonvoters_keep_points = o.nonvoters_keep_points
+                                 then s.nonvoters_keep_points else r.nonvoters_keep_points end,
+    downvotes = n.down,
+    max_down_per_track = least(case when r.max_down_per_track = o.max_down_per_track
+                                    then s.max_down_per_track else r.max_down_per_track end, n.down),
+    services = case when r.services @> o.services and r.services <@ o.services then s.services else r.services end,
+    repeat_rule = case when r.repeat_rule = o.repeat_rule then s.repeat_rule else r.repeat_rule end
+    from (select x.id,
+                 case when x.point_budget = o.point_budget then s.point_budget else x.point_budget end as budget,
+                 case when x.downvotes = o.downvotes then s.downvotes else x.downvotes end as down
+            from public.site_rounds x where x.season_key = p_key) n
+   where n.id = r.id and r.season_key = p_key and r.closed_at is null and now() < r.closes_at;
+  update public.site_rounds set songs_per_round = s.songs_per_round
+   where season_key = p_key and now() < opens_at and songs_per_round = o.songs_per_round;
   perform public.site_season_reschedule(p_key);
 end;
 $$;
 
--- Adds a round at the end of a season.
-create or replace function public.add_site_season_round(p_key text, p_name text, p_prompt text)
-returns uuid language plpgsql security definer set search_path = public as $$
-declare
-  s public.site_seasons%rowtype;
-  last_vote timestamptz;
-  opens timestamptz;
-  closes timestamptz;
-  rid uuid;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can add a round.';
-  end if;
-  select * into s from public.site_seasons where key = p_key;
-  if not found then
-    raise exception 'That season doesn''t exist.';
-  end if;
-  if btrim(coalesce(p_name, '')) = '' then
-    raise exception 'Give the round a name.';
-  end if;
-  if (select count(*) from public.site_rounds where season_key = p_key) >= 40 then
-    raise exception 'A season can have at most 40 rounds.';
-  end if;
-  select max(voting_closes_at) into last_vote from public.site_rounds where season_key = p_key;
-  opens := greatest(now(), coalesce(last_vote, now()));
-  closes := public.site_add_days(opens, s.submit_days);
-  insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                  point_budget, max_per_track, nonvoters_keep_points)
-  values (p_key, btrim(coalesce(p_name, '')), btrim(coalesce(p_prompt, '')), opens, closes, true,
-          public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points)
-  returning id into rid;
-  return rid;
-end;
-$$;
 
--- Swaps a round that hasn't opened with the one before or after it (also
--- not opened), then lays the season out again.
+-- Reorders a round that hasn't opened, as before, and now logged.
 create or replace function public.move_site_season_round(p_round uuid, p_earlier boolean)
 returns void language plpgsql security definer set search_path = public as $$
 declare
@@ -1891,6 +1696,9 @@ begin
   if not found or now() >= o.opens_at then
     raise exception 'That round can''t move that way.';
   end if;
+  perform public.site_log('Moved "' || r.name || '" ' || case when p_earlier then 'earlier' else 'later' end,
+                          r.season_key, p_round, auth.uid());
+  perform public.site_quiet();
   update public.site_rounds set opens_at = o.opens_at, closes_at = o.closes_at, voting_closes_at = o.voting_closes_at
    where id = r.id;
   update public.site_rounds set opens_at = r.opens_at, closes_at = r.closes_at, voting_closes_at = r.voting_closes_at
@@ -1949,8 +1757,6 @@ revoke all on function public.create_site_season(jsonb) from public, anon;
 grant execute on function public.create_site_season(jsonb) to authenticated;
 revoke all on function public.update_site_season(text, jsonb) from public, anon;
 grant execute on function public.update_site_season(text, jsonb) to authenticated;
-revoke all on function public.add_site_season_round(text, text, text) from public, anon;
-grant execute on function public.add_site_season_round(text, text, text) to authenticated;
 revoke all on function public.move_site_season_round(uuid, boolean) from public, anon;
 grant execute on function public.move_site_season_round(uuid, boolean) to authenticated;
 revoke all on function public.remove_site_season_round(uuid) from public, anon;
@@ -2010,26 +1816,6 @@ alter table public.site_votes add constraint site_votes_points_range check (poin
 alter table public.site_votes add constraint site_votes_comment_length check (char_length(comment) <= 2000);
 alter table public.site_votes add constraint site_votes_points_or_comment check (points <> 0 or char_length(btrim(comment)) > 0);
 
--- The rules, as before, plus: how many songs a round takes can't change
--- once it has opened, and the downvotes freeze with the other voting rules
--- when submissions close.
-create or replace function public.site_rounds_voting_fixed()
-returns trigger language plpgsql set search_path = public as $$
-begin
-  if new.votes_on_site is distinct from old.votes_on_site then
-    raise exception 'Voting on the site is chosen when a round is opened, and can''t be changed after.';
-  end if;
-  if (new.point_budget, new.max_per_track, new.nonvoters_keep_points, new.downvotes, new.max_down_per_track)
-       is distinct from (old.point_budget, old.max_per_track, old.nonvoters_keep_points, old.downvotes, old.max_down_per_track)
-     and (old.closed_at is not null or now() >= old.closes_at) then
-    raise exception 'The voting rules can''t change once submissions have closed.';
-  end if;
-  if new.songs_per_round is distinct from old.songs_per_round and now() >= old.opens_at then
-    raise exception 'How many songs a round takes can''t change once it has opened.';
-  end if;
-  return new;
-end;
-$$;
 
 -- What's wrong with a ballot, or null when it's fine, now with downvotes:
 -- every upvote spent, downvotes optional up to their limit, each song held
@@ -2060,83 +1846,6 @@ returns text language sql immutable set search_path = public as $$
   end;
 $$;
 
--- Takes a submission, as before, and now up to the round's songs_per_round
--- from each player. With one song a round, sending another still swaps it
--- (the tag stays); with more, a player removes one (withdraw_track) to
--- send another. Closes submissions early once every player has all theirs
--- in (Accelerated, Speedy).
-create or replace function public.submit_track(p_round uuid, p_platform text, p_track text)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  r public.site_rounds%rowtype;
-  mine uuid;
-  have int;
-  new_tag text;
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can submit.';
-  end if;
-  select * into r from public.site_rounds where id = p_round for update;
-  if not found then
-    raise exception 'That round doesn''t exist.';
-  end if;
-  if now() < r.opens_at then
-    raise exception 'This round hasn''t opened yet.';
-  end if;
-  if r.closed_at is not null or now() >= r.closes_at then
-    raise exception 'Submissions for this round are closed.';
-  end if;
-  if exists (select 1 from public.site_seasons s where s.key = r.season_key)
-     and not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                      where p.season_key = r.season_key and m.user_id = uid) then
-    raise exception 'You aren''t playing this season. Ask a commissioner to add you.';
-  end if;
-  if not ((p_platform = 'spotify'    and p_track ~ '^[A-Za-z0-9]{22}$') or
-          (p_platform = 'youtube'    and p_track ~ '^[A-Za-z0-9_-]{11}$') or
-          (p_platform = 'soundcloud' and p_track ~ '^[a-z0-9_-]{1,100}/[a-z0-9_-]{1,200}$')) then
-    raise exception 'That isn''t a Spotify, YouTube or SoundCloud track the site can use.';
-  end if;
-
-  select count(*) into have from public.site_submission_owners o where o.round_id = p_round and o.user_id = uid;
-  -- one song a round: sending again swaps it
-  if r.songs_per_round = 1 and have > 0 then
-    select o.submission_id into mine from public.site_submission_owners o
-     where o.round_id = p_round and o.user_id = uid limit 1;
-  end if;
-
-  if exists (select 1 from public.site_submissions s
-              where s.round_id = p_round and s.platform = p_platform and s.track = p_track
-                and s.id is distinct from mine) then
-    raise exception 'Someone has already submitted that track this round.';
-  end if;
-
-  if mine is not null then
-    update public.site_submissions set platform = p_platform, track = p_track
-     where id = mine returning tag into new_tag;
-    return new_tag;
-  end if;
-
-  if have >= r.songs_per_round then
-    raise exception 'You''ve sent all % of your tracks for this round. Remove one to send another.', r.songs_per_round;
-  end if;
-  if (select count(*) from public.site_submissions where round_id = p_round) >= 150 then
-    raise exception 'This round is full.';
-  end if;
-  loop
-    new_tag := substr('ABCDEFGHJKLMNPQRSTUVWXYZ', 1 + floor(random() * 24)::int, 1)
-            || (2 + floor(random() * 8)::int)::text;
-    exit when not exists (select 1 from public.site_submissions
-                           where round_id = p_round and tag = new_tag);
-  end loop;
-  insert into public.site_submissions (round_id, tag, platform, track)
-  values (p_round, new_tag, p_platform, p_track) returning id into mine;
-  insert into public.site_submission_owners (submission_id, round_id, user_id)
-  values (mine, p_round, uid);
-  perform public.site_round_finish_early(p_round);
-  return new_tag;
-end;
-$$;
 
 -- Takes one of the caller's own tracks back, by its tag, while the round is
 -- still open.
@@ -2153,293 +1862,6 @@ begin
 end;
 $$;
 
--- Whether every one of the caller's tracks in a round has its description
--- (the repeat check's fingerprint).
-create or replace function public.my_submission_described(p_round uuid)
-returns boolean language sql stable security definer set search_path = public as $$
-  select not exists (select 1 from public.site_submissions s
-                       join public.site_submission_owners o on o.submission_id = s.id
-                      where o.round_id = p_round and o.user_id = auth.uid()
-                        and s.fp_for is distinct from s.platform || ':' || s.track);
-$$;
-
--- The caller's ballot, as before, and now: none of their tracks takes
--- points, and the round's downvotes are allowed.
-create or replace function public.cast_ballot(p_round uuid, p_ballot jsonb)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  r public.site_rounds%rowtype;
-  mine uuid[];
-  sids uuid[];
-  pts int[];
-  cmts text[];
-  problem text;
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can vote.';
-  end if;
-  select * into r from public.site_rounds where id = p_round;
-  if not found then
-    raise exception 'That round doesn''t exist.';
-  end if;
-  if public.site_round_phase(p_round) <> 'voting' then
-    raise exception 'Voting for this round isn''t open.';
-  end if;
-  select array_agg(o.submission_id) into mine from public.site_submission_owners o
-   where o.round_id = p_round and o.user_id = uid;
-  if mine is null then
-    raise exception 'Only players with a track in this round can vote.';
-  end if;
-  if jsonb_typeof(p_ballot) is distinct from 'array' or jsonb_array_length(p_ballot) > 150 then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-
-  select coalesce(array_agg((e->>'submission')::uuid), '{}'),
-         coalesce(array_agg((e->>'points')::int), '{}'),
-         coalesce(array_agg(coalesce(btrim(e->>'comment'), '')), '{}')
-    into sids, pts, cmts
-    from jsonb_array_elements(p_ballot) e;
-
-  if exists (select 1 from unnest(sids) s
-              where s is null or not exists (select 1 from public.site_submissions x
-                                              where x.id = s and x.round_id = p_round))
-     or (select count(distinct s) from unnest(sids) s) <> cardinality(sids) then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-  if exists (select 1 from unnest(cmts) c where char_length(c) > 2000) then
-    raise exception 'A comment can be at most 2000 characters.';
-  end if;
-
-  problem := public.ballot_problem(r.point_budget, r.max_per_track, r.downvotes, r.max_down_per_track, pts,
-                                   array(select s = any(mine) from unnest(sids) s));
-  if problem is not null then
-    raise exception '%', problem;
-  end if;
-
-  delete from public.site_votes where round_id = p_round and user_id = uid;
-  insert into public.site_votes (round_id, submission_id, user_id, points, comment)
-  select p_round, t.sid, uid, t.p, t.c
-    from unnest(sids, pts, cmts) as t(sid, p, c)
-   where t.p <> 0 or t.c <> '';
-  perform public.site_round_finish_early(p_round);
-end;
-$$;
-
--- The results, as before, and now: a submitter who didn't vote keeps only
--- the downvotes their track got, as Music League does (when the round says
--- not voting costs them).
-create or replace function public.site_round_results(p_round uuid)
-returns table (submission_id uuid, competitor_id text, points int, earned int, voted boolean)
-language sql stable security definer set search_path = public as $$
-  select s.id, m.competitor_id,
-         case when exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id)
-                   or r.nonvoters_keep_points
-              then coalesce(t.total, 0) else coalesce(t.down, 0) end,
-         coalesce(t.total, 0),
-         exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id)
-    from public.site_submissions s
-    join public.site_rounds r on r.id = s.round_id
-    left join public.site_submission_owners o on o.submission_id = s.id
-    left join public.members m on m.user_id = o.user_id
-    left join (select v.submission_id, sum(v.points)::int as total, sum(least(v.points, 0))::int as down
-                 from public.site_votes v where v.round_id = p_round
-                group by v.submission_id) t on t.submission_id = s.id
-   where s.round_id = p_round and public.is_member()
-     and public.site_round_phase(p_round) = 'finished';
-$$;
-
--- Accelerated and Speedy, as before, and now: submissions close once every
--- player who has joined the site has all of the round's songs in.
-create or replace function public.site_round_finish_early(p_round uuid)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  r public.site_rounds%rowtype;
-  s public.site_seasons%rowtype;
-  saved interval;
-begin
-  select * into r from public.site_rounds where id = p_round for update;
-  select * into s from public.site_seasons where key = r.season_key;
-  if not found or s.timing = 'steady' then return; end if;
-  if public.site_round_phase(p_round) = 'submitting' then
-    if not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                    where p.season_key = s.key)
-       or exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                   where p.season_key = s.key
-                     and (select count(*) from public.site_submission_owners o
-                           where o.round_id = p_round and o.user_id = m.user_id) < r.songs_per_round) then
-      return;
-    end if;
-    saved := r.closes_at - now();
-    update public.site_rounds set closed_at = now() where id = p_round;
-    if s.timing = 'speedy' then
-      -- voting keeps its full length, so its deadline must not fall before
-      -- the old submission deadline: that deadline becomes now too
-      update public.site_rounds set closes_at = now(), voting_closes_at = voting_closes_at - saved where id = p_round;
-      perform public.site_season_shift(s.key, saved);
-    end if;
-  elsif public.site_round_phase(p_round) = 'voting' then
-    if exists (select 1 from public.site_submission_owners o
-                where o.round_id = p_round
-                  and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id)) then
-      return;
-    end if;
-    saved := r.voting_closes_at - now();
-    update public.site_rounds set voting_closed_at = now() where id = p_round;
-    if s.timing = 'speedy' then
-      perform public.site_season_shift(s.key, saved);
-    end if;
-  end if;
-end;
-$$;
-
--- Sets up a season, as before, and now with songs_per_round, downvotes and
--- max_down_per_track, which every round gets.
-create or replace function public.create_site_season(p jsonb)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  k text := p->>'key';
-  s public.site_seasons%rowtype;
-  first_close timestamptz;
-  item jsonb;
-  opens timestamptz;
-  closes timestamptz;
-  n int := 0;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can set up a season.';
-  end if;
-  if k is null or k !~ '^season[0-9]+$' or substring(k from 7)::int < 4 then
-    raise exception 'A season set up on the site is Season 4 or later.';
-  end if;
-  if exists (select 1 from public.site_seasons x where x.key = k)
-     or exists (select 1 from public.site_rounds x where x.season_key = k) then
-    raise exception 'That season already exists.';
-  end if;
-  if jsonb_typeof(p->'rounds') is distinct from 'array' or jsonb_array_length(p->'rounds') not between 1 and 40 then
-    raise exception 'A season needs between 1 and 40 rounds.';
-  end if;
-  if jsonb_typeof(p->'players') is distinct from 'array' or jsonb_array_length(p->'players') < 2 then
-    raise exception 'A season needs at least 2 players.';
-  end if;
-  if btrim(coalesce(p->>'name', '')) = '' then
-    raise exception 'Give the season a name.';
-  end if;
-  if exists (select 1 from jsonb_array_elements(p->'rounds') e where btrim(coalesce(e->>'name', '')) = '') then
-    raise exception 'Every round needs a name.';
-  end if;
-  first_close := (p->>'first_playlist_at')::timestamptz;
-  if first_close is null or first_close <= now() then
-    raise exception 'The first playlist has to be in the future.';
-  end if;
-
-  insert into public.site_seasons (key, name, description, point_budget, max_per_track, nonvoters_keep_points,
-                                   timing, submit_days, vote_days, songs_per_round, downvotes, max_down_per_track)
-  values (k, btrim(coalesce(p->>'name', '')), btrim(coalesce(p->>'description', '')),
-          coalesce((p->>'point_budget')::smallint, 19), coalesce((p->>'max_per_track')::smallint, 5),
-          coalesce((p->>'nonvoters_keep_points')::boolean, false), coalesce(p->>'timing', 'steady'),
-          coalesce((p->>'submit_days')::smallint, 2), coalesce((p->>'vote_days')::smallint, 5),
-          coalesce((p->>'songs_per_round')::smallint, 1), coalesce((p->>'downvotes')::smallint, 0),
-          coalesce((p->>'max_down_per_track')::smallint, 0))
-  returning * into s;
-  insert into public.site_season_players (season_key, competitor_id)
-  select distinct k, x from jsonb_array_elements_text(p->'players') x;
-
-  for item in select e from jsonb_array_elements(p->'rounds') e loop
-    n := n + 1;
-    if n = 1 then
-      closes := first_close;
-      opens := greatest(now(), public.site_add_days(closes, -s.submit_days));
-    else
-      opens := public.site_add_days(closes, s.vote_days);
-      closes := public.site_add_days(opens, s.submit_days);
-    end if;
-    insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                    point_budget, max_per_track, nonvoters_keep_points,
-                                    songs_per_round, downvotes, max_down_per_track)
-    values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true,
-            public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points,
-            s.songs_per_round, s.downvotes, s.max_down_per_track);
-  end loop;
-  return k;
-end;
-$$;
-
--- Changes a season, as before, and now: downvotes reach every round whose
--- submissions haven't closed, with the other rules; songs a round reach
--- only rounds that haven't opened.
-create or replace function public.update_site_season(p_key text, p jsonb)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  s public.site_seasons%rowtype;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can change a season.';
-  end if;
-  update public.site_seasons set
-    name = btrim(coalesce(p->>'name', name)),
-    description = btrim(coalesce(p->>'description', description)),
-    point_budget = coalesce((p->>'point_budget')::smallint, point_budget),
-    max_per_track = coalesce((p->>'max_per_track')::smallint, max_per_track),
-    nonvoters_keep_points = coalesce((p->>'nonvoters_keep_points')::boolean, nonvoters_keep_points),
-    timing = coalesce(p->>'timing', timing),
-    submit_days = coalesce((p->>'submit_days')::smallint, submit_days),
-    vote_days = coalesce((p->>'vote_days')::smallint, vote_days),
-    songs_per_round = coalesce((p->>'songs_per_round')::smallint, songs_per_round),
-    downvotes = coalesce((p->>'downvotes')::smallint, downvotes),
-    max_down_per_track = coalesce((p->>'max_down_per_track')::smallint, max_down_per_track)
-   where key = p_key
-  returning * into s;
-  if not found then
-    raise exception 'That season doesn''t exist.';
-  end if;
-  update public.site_rounds set point_budget = s.point_budget, max_per_track = s.max_per_track,
-                                nonvoters_keep_points = s.nonvoters_keep_points,
-                                downvotes = s.downvotes, max_down_per_track = s.max_down_per_track
-   where season_key = p_key and closed_at is null and now() < closes_at;
-  update public.site_rounds set songs_per_round = s.songs_per_round
-   where season_key = p_key and now() < opens_at;
-  perform public.site_season_reschedule(p_key);
-end;
-$$;
-
--- Adds a round at the end of a season, as before, with the season's songs
--- a round and downvotes.
-create or replace function public.add_site_season_round(p_key text, p_name text, p_prompt text)
-returns uuid language plpgsql security definer set search_path = public as $$
-declare
-  s public.site_seasons%rowtype;
-  last_vote timestamptz;
-  opens timestamptz;
-  closes timestamptz;
-  rid uuid;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can add a round.';
-  end if;
-  select * into s from public.site_seasons where key = p_key;
-  if not found then
-    raise exception 'That season doesn''t exist.';
-  end if;
-  if btrim(coalesce(p_name, '')) = '' then
-    raise exception 'Give the round a name.';
-  end if;
-  if (select count(*) from public.site_rounds where season_key = p_key) >= 40 then
-    raise exception 'A season can have at most 40 rounds.';
-  end if;
-  select max(voting_closes_at) into last_vote from public.site_rounds where season_key = p_key;
-  opens := greatest(now(), coalesce(last_vote, now()));
-  closes := public.site_add_days(opens, s.submit_days);
-  insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                  point_budget, max_per_track, nonvoters_keep_points,
-                                  songs_per_round, downvotes, max_down_per_track)
-  values (p_key, btrim(coalesce(p_name, '')), btrim(coalesce(p_prompt, '')), opens, closes, true,
-          public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points,
-          s.songs_per_round, s.downvotes, s.max_down_per_track)
-  returning id into rid;
-  return rid;
-end;
-$$;
 
 revoke all on function public.ballot_problem(int, int, int, int, int[], boolean[]) from public, anon, authenticated;
 revoke all on function public.withdraw_track(uuid, text) from public, anon;
@@ -2494,89 +1916,6 @@ grant select on table public.site_announcements to authenticated;
 
 alter table public.reminder_settings add column if not exists announcements boolean not null default true;
 
--- Takes a submission, as before, and now: only from a service the round
--- takes, and, in a round that blocks repeats, only through
--- submit_described, which checks the track against the round first.
-create or replace function public.submit_track(p_round uuid, p_platform text, p_track text)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  r public.site_rounds%rowtype;
-  mine uuid;
-  have int;
-  new_tag text;
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can submit.';
-  end if;
-  select * into r from public.site_rounds where id = p_round for update;
-  if not found then
-    raise exception 'That round doesn''t exist.';
-  end if;
-  if now() < r.opens_at then
-    raise exception 'This round hasn''t opened yet.';
-  end if;
-  if r.closed_at is not null or now() >= r.closes_at then
-    raise exception 'Submissions for this round are closed.';
-  end if;
-  if exists (select 1 from public.site_seasons s where s.key = r.season_key)
-     and not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                      where p.season_key = r.season_key and m.user_id = uid) then
-    raise exception 'You aren''t playing this season. Ask a commissioner to add you.';
-  end if;
-  if not ((p_platform = 'spotify'    and p_track ~ '^[A-Za-z0-9]{22}$') or
-          (p_platform = 'youtube'    and p_track ~ '^[A-Za-z0-9_-]{11}$') or
-          (p_platform = 'soundcloud' and p_track ~ '^[a-z0-9_-]{1,100}/[a-z0-9_-]{1,200}$')) then
-    raise exception 'That isn''t a Spotify, YouTube or SoundCloud track the site can use.';
-  end if;
-  if not (p_platform = any(r.services)) then
-    raise exception 'This round takes % tracks only.',
-      (select string_agg(case x when 'spotify' then 'Spotify' when 'youtube' then 'YouTube' else 'SoundCloud' end, ' and ')
-         from unnest(r.services) x);
-  end if;
-  if r.repeat_rule in ('block_song', 'block_artist') and current_setting('pfml.checked_round', true) is distinct from p_round::text then
-    raise exception 'This round checks repeats as a track goes in. Reload the page and send it again.';
-  end if;
-
-  select count(*) into have from public.site_submission_owners o where o.round_id = p_round and o.user_id = uid;
-  -- one song a round: sending again swaps it
-  if r.songs_per_round = 1 and have > 0 then
-    select o.submission_id into mine from public.site_submission_owners o
-     where o.round_id = p_round and o.user_id = uid limit 1;
-  end if;
-
-  if exists (select 1 from public.site_submissions s
-              where s.round_id = p_round and s.platform = p_platform and s.track = p_track
-                and s.id is distinct from mine) then
-    raise exception 'Someone has already submitted that track this round.';
-  end if;
-
-  if mine is not null then
-    update public.site_submissions set platform = p_platform, track = p_track
-     where id = mine returning tag into new_tag;
-    return new_tag;
-  end if;
-
-  if have >= r.songs_per_round then
-    raise exception 'You''ve sent all % of your tracks for this round. Remove one to send another.', r.songs_per_round;
-  end if;
-  if (select count(*) from public.site_submissions where round_id = p_round) >= 150 then
-    raise exception 'This round is full.';
-  end if;
-  loop
-    new_tag := substr('ABCDEFGHJKLMNPQRSTUVWXYZ', 1 + floor(random() * 24)::int, 1)
-            || (2 + floor(random() * 8)::int)::text;
-    exit when not exists (select 1 from public.site_submissions
-                           where round_id = p_round and tag = new_tag);
-  end loop;
-  insert into public.site_submissions (round_id, tag, platform, track)
-  values (p_round, new_tag, p_platform, p_track) returning id into mine;
-  insert into public.site_submission_owners (submission_id, round_id, user_id)
-  values (mine, p_round, uid);
-  perform public.site_round_finish_early(p_round);
-  return new_tag;
-end;
-$$;
 
 -- Takes a submission with its description (the repeat check's fingerprint,
 -- worked out on the page), checking it against the tracks already in the
@@ -2636,57 +1975,7 @@ end;
 $$;
 
 -- The caller's own tracks for a round, with their notes.
-drop function if exists public.my_submission(uuid);
-create or replace function public.my_submission(p_round uuid)
-returns table (tag text, platform text, track text, note text)
-language sql stable security definer set search_path = public as $$
-  select s.tag, s.platform, s.track, s.note
-    from public.site_submissions s
-    join public.site_submission_owners o on o.submission_id = s.id
-   where o.round_id = p_round and o.user_id = auth.uid()
-   order by s.tag;
-$$;
 
--- The note on one of the caller's own tracks, while submissions are open,
--- in a round voted on the site.
-create or replace function public.set_submission_note(p_round uuid, p_tag text, p_note text)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can submit.';
-  end if;
-  if not exists (select 1 from public.site_rounds where id = p_round and votes_on_site) then
-    raise exception 'Notes are for rounds voted on the site.';
-  end if;
-  if exists (select 1 from public.site_rounds
-              where id = p_round and (closed_at is not null or now() >= closes_at)) then
-    raise exception 'Submissions for this round are closed.';
-  end if;
-  if char_length(coalesce(p_note, '')) > 1000 then
-    raise exception 'A note can be at most 1000 characters.';
-  end if;
-  update public.site_submissions s set note = btrim(coalesce(p_note, ''))
-    from public.site_submission_owners o
-   where o.submission_id = s.id and o.round_id = p_round and o.user_id = auth.uid() and s.tag = p_tag;
-end;
-$$;
-
--- A commissioner's announcement, and taking one down.
-create or replace function public.post_announcement(p_body text)
-returns uuid language plpgsql security definer set search_path = public as $$
-declare
-  aid uuid;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can post an announcement.';
-  end if;
-  if char_length(btrim(coalesce(p_body, ''))) not between 1 and 1000 then
-    raise exception 'An announcement is 1 to 1000 characters.';
-  end if;
-  insert into public.site_announcements (body, created_by) values (btrim(p_body), auth.uid()) returning id into aid;
-  return aid;
-end;
-$$;
 
 create or replace function public.delete_announcement(p_id uuid)
 returns void language plpgsql security definer set search_path = public as $$
@@ -2698,9 +1987,10 @@ begin
 end;
 $$;
 
--- For the sender only: announcements not pushed yet (from the last day),
--- each with every member who has a device and wants announcements, and
--- marked pushed in the same step, so none goes twice.
+-- For the sender: announcements whose time has come (in the last day) and
+-- not pushed yet, to every member who wants them (a season's only to its
+-- players and the commissioners), and the one-member notices; each marked
+-- pushed in the same step, so none goes twice.
 create or replace function public.announcements_claim()
 returns table (announcement_id uuid, body text, author text, user_id uuid, subscriptions jsonb)
 language plpgsql security definer set search_path = public as $$
@@ -2710,8 +2000,13 @@ begin
   return query
   with fresh as (
     update public.site_announcements a set pushed_at = now()
-     where a.pushed_at is null and a.created_at > now() - interval '1 day'
-    returning a.id, a.body, a.created_by)
+     where a.pushed_at is null and coalesce(a.send_at, a.created_at) <= now()
+       and coalesce(a.send_at, a.created_at) > now() - interval '1 day'
+    returning a.id, a.body, a.created_by, a.season_key),
+  notes as (
+    update public.site_push_notices n set pushed_at = now()
+     where n.pushed_at is null and n.created_at > now() - interval '1 day'
+    returning n.id, n.body, n.author, n.user_id, n.kind)
   select f.id, f.body,
          coalesce((select p.name from public.members am join public.players p on p.competitor_id = am.competitor_id
                     where am.user_id = f.created_by), 'A commissioner'),
@@ -2720,232 +2015,27 @@ begin
             from public.push_subscriptions s where s.user_id = m.user_id)
     from fresh f cross join public.members m
    where exists (select 1 from public.push_subscriptions s where s.user_id = m.user_id)
-     and coalesce((select rs.announcements from public.reminder_settings rs where rs.user_id = m.user_id), true);
+     and coalesce((select rs.announcements from public.reminder_settings rs where rs.user_id = m.user_id), true)
+     and (f.season_key is null or m.role in ('commissioner', 'admin')
+          or exists (select 1 from public.site_season_players sp where sp.season_key = f.season_key and sp.competitor_id = m.competitor_id))
+  union all
+  select n.id, n.body, n.author, n.user_id,
+         (select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
+            from public.push_subscriptions s where s.user_id = n.user_id)
+    from notes n
+   where exists (select 1 from public.push_subscriptions s where s.user_id = n.user_id)
+     and coalesce((select case n.kind when 'nudge_submit' then rs.round_open when 'nudge_vote' then rs.voting else rs.announcements end
+                     from public.reminder_settings rs where rs.user_id = n.user_id), true);
 end;
 $$;
 
 -- The caller's notification choices, now with announcements.
-drop function if exists public.my_notification_choices();
-create or replace function public.my_notification_choices()
-returns table (round_open boolean, playlist_ready boolean, replies boolean, reactions boolean, voting boolean,
-               announcements boolean)
-language sql stable security definer set search_path = public as $$
-  select coalesce(s.round_open, true), coalesce(s.playlist_ready, true), coalesce(s.replies, true),
-         coalesce(s.reactions, true), coalesce(s.voting, true), coalesce(s.announcements, true)
-    from (select 1) one
-    left join public.reminder_settings s on s.user_id = auth.uid()
-   where public.is_member();
-$$;
 
-create or replace function public.set_notification_choice(p_kind text, p_on boolean)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  if not public.is_member() then
-    raise exception 'Only league members have notifications.';
-  end if;
-  if p_kind is null or p_kind not in ('round_open', 'playlist_ready', 'replies', 'reactions', 'voting', 'announcements') or p_on is null then
-    raise exception 'That isn''t a notification you can turn on or off.';
-  end if;
-  insert into public.reminder_settings (user_id) values (auth.uid()) on conflict (user_id) do nothing;
-  execute format('update public.reminder_settings set %I = $1 where user_id = $2', p_kind) using p_on, auth.uid();
-end;
-$$;
-
--- Sets up a season, as before, and now with services and repeat_rule,
--- which every round gets.
-create or replace function public.create_site_season(p jsonb)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  k text := p->>'key';
-  s public.site_seasons%rowtype;
-  first_close timestamptz;
-  item jsonb;
-  opens timestamptz;
-  closes timestamptz;
-  n int := 0;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can set up a season.';
-  end if;
-  if k is null or k !~ '^season[0-9]+$' or substring(k from 7)::int < 4 then
-    raise exception 'A season set up on the site is Season 4 or later.';
-  end if;
-  if exists (select 1 from public.site_seasons x where x.key = k)
-     or exists (select 1 from public.site_rounds x where x.season_key = k) then
-    raise exception 'That season already exists.';
-  end if;
-  if jsonb_typeof(p->'rounds') is distinct from 'array' or jsonb_array_length(p->'rounds') not between 1 and 40 then
-    raise exception 'A season needs between 1 and 40 rounds.';
-  end if;
-  if jsonb_typeof(p->'players') is distinct from 'array' or jsonb_array_length(p->'players') < 2 then
-    raise exception 'A season needs at least 2 players.';
-  end if;
-  if btrim(coalesce(p->>'name', '')) = '' then
-    raise exception 'Give the season a name.';
-  end if;
-  if exists (select 1 from jsonb_array_elements(p->'rounds') e where btrim(coalesce(e->>'name', '')) = '') then
-    raise exception 'Every round needs a name.';
-  end if;
-  first_close := (p->>'first_playlist_at')::timestamptz;
-  if first_close is null or first_close <= now() then
-    raise exception 'The first playlist has to be in the future.';
-  end if;
-
-  insert into public.site_seasons (key, name, description, point_budget, max_per_track, nonvoters_keep_points,
-                                   timing, submit_days, vote_days, songs_per_round, downvotes, max_down_per_track,
-                                   services, repeat_rule)
-  values (k, btrim(coalesce(p->>'name', '')), btrim(coalesce(p->>'description', '')),
-          coalesce((p->>'point_budget')::smallint, 19), coalesce((p->>'max_per_track')::smallint, 5),
-          coalesce((p->>'nonvoters_keep_points')::boolean, false), coalesce(p->>'timing', 'steady'),
-          coalesce((p->>'submit_days')::smallint, 2), coalesce((p->>'vote_days')::smallint, 5),
-          coalesce((p->>'songs_per_round')::smallint, 1), coalesce((p->>'downvotes')::smallint, 0),
-          coalesce((p->>'max_down_per_track')::smallint, 0),
-          coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), '{spotify,youtube,soundcloud}'),
-          coalesce(p->>'repeat_rule', 'warn'))
-  returning * into s;
-  insert into public.site_season_players (season_key, competitor_id)
-  select distinct k, x from jsonb_array_elements_text(p->'players') x;
-
-  for item in select e from jsonb_array_elements(p->'rounds') e loop
-    n := n + 1;
-    if n = 1 then
-      closes := first_close;
-      opens := greatest(now(), public.site_add_days(closes, -s.submit_days));
-    else
-      opens := public.site_add_days(closes, s.vote_days);
-      closes := public.site_add_days(opens, s.submit_days);
-    end if;
-    insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                    point_budget, max_per_track, nonvoters_keep_points,
-                                    songs_per_round, downvotes, max_down_per_track, services, repeat_rule)
-    values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true,
-            public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points,
-            s.songs_per_round, s.downvotes, s.max_down_per_track, s.services, s.repeat_rule);
-  end loop;
-  return k;
-end;
-$$;
-
--- Changes a season, as before, and now: services and the repeat rule reach
--- every round whose submissions haven't closed.
-create or replace function public.update_site_season(p_key text, p jsonb)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  s public.site_seasons%rowtype;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can change a season.';
-  end if;
-  update public.site_seasons set
-    name = btrim(coalesce(p->>'name', name)),
-    description = btrim(coalesce(p->>'description', description)),
-    point_budget = coalesce((p->>'point_budget')::smallint, point_budget),
-    max_per_track = coalesce((p->>'max_per_track')::smallint, max_per_track),
-    nonvoters_keep_points = coalesce((p->>'nonvoters_keep_points')::boolean, nonvoters_keep_points),
-    timing = coalesce(p->>'timing', timing),
-    submit_days = coalesce((p->>'submit_days')::smallint, submit_days),
-    vote_days = coalesce((p->>'vote_days')::smallint, vote_days),
-    songs_per_round = coalesce((p->>'songs_per_round')::smallint, songs_per_round),
-    downvotes = coalesce((p->>'downvotes')::smallint, downvotes),
-    max_down_per_track = coalesce((p->>'max_down_per_track')::smallint, max_down_per_track),
-    services = coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), services),
-    repeat_rule = coalesce(p->>'repeat_rule', repeat_rule)
-   where key = p_key
-  returning * into s;
-  if not found then
-    raise exception 'That season doesn''t exist.';
-  end if;
-  update public.site_rounds set point_budget = s.point_budget, max_per_track = s.max_per_track,
-                                nonvoters_keep_points = s.nonvoters_keep_points,
-                                downvotes = s.downvotes, max_down_per_track = s.max_down_per_track,
-                                services = s.services, repeat_rule = s.repeat_rule
-   where season_key = p_key and closed_at is null and now() < closes_at;
-  update public.site_rounds set songs_per_round = s.songs_per_round
-   where season_key = p_key and now() < opens_at;
-  perform public.site_season_reschedule(p_key);
-end;
-$$;
-
--- Adds a round at the end of a season, as before, with the season's
--- services and repeat rule.
-create or replace function public.add_site_season_round(p_key text, p_name text, p_prompt text)
-returns uuid language plpgsql security definer set search_path = public as $$
-declare
-  s public.site_seasons%rowtype;
-  last_vote timestamptz;
-  opens timestamptz;
-  closes timestamptz;
-  rid uuid;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can add a round.';
-  end if;
-  select * into s from public.site_seasons where key = p_key;
-  if not found then
-    raise exception 'That season doesn''t exist.';
-  end if;
-  if btrim(coalesce(p_name, '')) = '' then
-    raise exception 'Give the round a name.';
-  end if;
-  if (select count(*) from public.site_rounds where season_key = p_key) >= 40 then
-    raise exception 'A season can have at most 40 rounds.';
-  end if;
-  select max(voting_closes_at) into last_vote from public.site_rounds where season_key = p_key;
-  opens := greatest(now(), coalesce(last_vote, now()));
-  closes := public.site_add_days(opens, s.submit_days);
-  insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                  point_budget, max_per_track, nonvoters_keep_points,
-                                  songs_per_round, downvotes, max_down_per_track, services, repeat_rule)
-  values (p_key, btrim(coalesce(p_name, '')), btrim(coalesce(p_prompt, '')), opens, closes, true,
-          public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points,
-          s.songs_per_round, s.downvotes, s.max_down_per_track, s.services, s.repeat_rule)
-  returning id into rid;
-  return rid;
-end;
-$$;
-
--- Finished rounds voted here, for publish.py, as before, and now with each
--- track's note (the build shows it as Music League's submitter comment).
-create or replace function public.site_rounds_export()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object(
-    'rounds', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', r.id, 'season_key', r.season_key, 'name', r.name, 'prompt', r.prompt,
-        'created_at', r.opens_at, 'voting_ended_at', coalesce(r.voting_closed_at, r.voting_closes_at),
-        'spotify_playlist', r.spotify_playlist, 'point_budget', r.point_budget,
-        'nonvoters_keep_points', r.nonvoters_keep_points,
-        'submissions', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', s.id, 'tag', s.tag, 'platform', s.platform, 'track', s.track,
-            'title', s.title, 'artist', s.artist, 'spotify_match', s.spotify_match,
-            'position', s.position, 'note', s.note, 'submitter', m.competitor_id) order by s.tag)
-            from public.site_submissions s
-            left join public.site_submission_owners o on o.submission_id = s.id
-            left join public.members m on m.user_id = o.user_id
-           where s.round_id = r.id), '[]'::jsonb),
-        'votes', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'submission', v.submission_id, 'voter', m.competitor_id, 'points', v.points,
-            'comment', v.comment, 'cast_at', v.cast_at) order by v.submission_id, m.competitor_id)
-            from public.site_votes v
-            join public.members m on m.user_id = v.user_id
-           where v.round_id = r.id), '[]'::jsonb)
-      ) order by r.opens_at, r.created_at)
-        from public.site_rounds r
-       where r.votes_on_site and public.site_round_phase(r.id) = 'finished'), '[]'::jsonb),
-    'players', coalesce((select jsonb_object_agg(p.competitor_id, p.name) from public.players p), '{}'::jsonb),
-    'seasons', coalesce((select jsonb_object_agg(s.key, s.name) from public.site_seasons s), '{}'::jsonb));
-$$;
 
 revoke all on function public.my_submission(uuid) from public, anon;
 grant execute on function public.my_submission(uuid) to authenticated;
 revoke all on function public.submit_described(uuid, text, text, text, text[], text) from public, anon;
 grant execute on function public.submit_described(uuid, text, text, text, text[], text) to authenticated;
-revoke all on function public.set_submission_note(uuid, text, text) from public, anon;
-grant execute on function public.set_submission_note(uuid, text, text) to authenticated;
-revoke all on function public.post_announcement(text) from public, anon;
-grant execute on function public.post_announcement(text) to authenticated;
 revoke all on function public.delete_announcement(uuid) from public, anon;
 grant execute on function public.delete_announcement(uuid) to authenticated;
 revoke all on function public.announcements_claim() from public, anon, authenticated;
@@ -3067,17 +2157,6 @@ begin
 end $$;
 
 -- The caller's own tracks for a round, with their notes and the switch.
-drop function if exists public.my_submission(uuid);
-create or replace function public.my_submission(p_round uuid)
-returns table (tag text, platform text, track text, note text, note_in_voting boolean)
-language sql stable security definer set search_path = public as $$
-  select s.tag, s.platform, s.track, coalesce(n.note, ''), coalesce(n.in_voting, false)
-    from public.site_submissions s
-    join public.site_submission_owners o on o.submission_id = s.id
-    left join public.site_submission_notes n on n.submission_id = s.id
-   where o.round_id = p_round and o.user_id = auth.uid()
-   order by s.tag;
-$$;
 
 -- The note on one of the caller's own tracks, and whether voters see it
 -- while they vote, while submissions are open, in a round voted on the site.
@@ -3119,41 +2198,6 @@ begin
 end;
 $$;
 
--- What publish.py fetches once a round's voting has closed, now with each
--- track's note from its new table (the build shows it as Music League's
--- submitter comment).
-create or replace function public.site_rounds_export()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object(
-    'rounds', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', r.id, 'season_key', r.season_key, 'name', r.name, 'prompt', r.prompt,
-        'created_at', r.opens_at, 'voting_ended_at', coalesce(r.voting_closed_at, r.voting_closes_at),
-        'spotify_playlist', r.spotify_playlist, 'point_budget', r.point_budget,
-        'nonvoters_keep_points', r.nonvoters_keep_points,
-        'submissions', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', s.id, 'tag', s.tag, 'platform', s.platform, 'track', s.track,
-            'title', s.title, 'artist', s.artist, 'spotify_match', s.spotify_match,
-            'position', s.position, 'note', coalesce(n.note, ''), 'submitter', m.competitor_id) order by s.tag)
-            from public.site_submissions s
-            left join public.site_submission_notes n on n.submission_id = s.id
-            left join public.site_submission_owners o on o.submission_id = s.id
-            left join public.members m on m.user_id = o.user_id
-           where s.round_id = r.id), '[]'::jsonb),
-        'votes', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'submission', v.submission_id, 'voter', m.competitor_id, 'points', v.points,
-            'comment', v.comment, 'cast_at', v.cast_at) order by v.submission_id, m.competitor_id)
-            from public.site_votes v
-            join public.members m on m.user_id = v.user_id
-           where v.round_id = r.id), '[]'::jsonb)
-      ) order by r.opens_at, r.created_at)
-        from public.site_rounds r
-       where r.votes_on_site and public.site_round_phase(r.id) = 'finished'), '[]'::jsonb),
-    'players', coalesce((select jsonb_object_agg(p.competitor_id, p.name) from public.players p), '{}'::jsonb),
-    'seasons', coalesce((select jsonb_object_agg(s.key, s.name) from public.site_seasons s), '{}'::jsonb));
-$$;
 
 revoke all on function public.my_submission(uuid) from public, anon;
 grant execute on function public.my_submission(uuid) to authenticated;
@@ -3217,9 +2261,7 @@ returns text language sql immutable set search_path = public as $$
   end;
 $$;
 
--- Saves the caller's draft for a round, replacing any earlier one, while
--- its voting is open; only a player with a track in it. The same checks as
--- cast_ballot but for the total. Returns when it was saved.
+-- Saves the caller's draft, as before, and now a Spectator's too.
 create or replace function public.save_ballot_draft(p_round uuid, p_ballot jsonb)
 returns timestamptz language plpgsql security definer set search_path = public as $$
 declare
@@ -3244,9 +2286,10 @@ begin
   end if;
   select array_agg(o.submission_id) into mine from public.site_submission_owners o
    where o.round_id = p_round and o.user_id = uid;
-  if mine is null then
-    raise exception 'Only players with a track in this round can vote.';
+  if mine is null and public.site_user_role(p_round, uid) is distinct from 'spectator' then
+    raise exception 'Only players with a track in this round, and its Spectators, can vote.';
   end if;
+  mine := coalesce(mine, '{}');
   if jsonb_typeof(p_ballot) is distinct from 'array' or jsonb_array_length(p_ballot) > 150 then
     raise exception 'The ballot doesn''t add up. Reload the page and try again.';
   end if;
@@ -3454,10 +2497,8 @@ returns text language sql immutable set search_path = public as $$
          || case when p_alias >= 48 then ' ' || (p_alias / 48 + 1)::text else '' end;
 $$;
 
--- Where the caller stands in a lounge: the round's phase ('voting',
--- 'finished', or 'closed' for anything else), how many have voted, whether
--- the caller has (is_in), and whether they could have (a track in the
--- round; anyone, in the practice lounge).
+-- Where the caller stands in a lounge, as before, and now a Spectator
+-- could get in too.
 create or replace function public.lounge_state(p_round uuid, p_practice boolean)
 returns table (phase text, voters int, is_in boolean, eligible boolean, needed int)
 language sql stable security definer set search_path = public as $$
@@ -3474,7 +2515,8 @@ language sql stable security definer set search_path = public as $$
                        where d.user_id = auth.uid() and d.source_round = r.id and jsonb_array_length(d.ballot) > 0)
          else exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = auth.uid()) end,
     case when p_practice then public.is_member()
-         else exists (select 1 from public.site_submission_owners o where o.round_id = r.id and o.user_id = auth.uid()) end,
+         else exists (select 1 from public.site_submission_owners o where o.round_id = r.id and o.user_id = auth.uid())
+              or public.site_user_role(r.id, auth.uid()) = 'spectator' end,
     case when p_practice then 1 else 3 end
     from public.site_rounds r
    where r.id = p_round and public.is_member();
@@ -3908,367 +2950,6 @@ drop trigger if exists site_owner_is_dj on public.site_submission_owners;
 create trigger site_owner_is_dj before insert on public.site_submission_owners
   for each row execute function public.site_owner_is_dj();
 
--- Sets up a season, as before, and now: each player can be a DJ or a
--- Spectator (players: [{id, role}], or plain ids for DJs), and each round
--- can carry its own roles and its prompters ({roles, prompters}).
-create or replace function public.create_site_season(p jsonb)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  k text := p->>'key';
-  s public.site_seasons%rowtype;
-  first_close timestamptz;
-  item jsonb;
-  opens timestamptz;
-  closes timestamptz;
-  rid uuid;
-  n int := 0;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can set up a season.';
-  end if;
-  if k is null or k !~ '^season[0-9]+$' or substring(k from 7)::int < 4 then
-    raise exception 'A season set up on the site is Season 4 or later.';
-  end if;
-  if exists (select 1 from public.site_seasons x where x.key = k)
-     or exists (select 1 from public.site_rounds x where x.season_key = k) then
-    raise exception 'That season already exists.';
-  end if;
-  if jsonb_typeof(p->'rounds') is distinct from 'array' or jsonb_array_length(p->'rounds') not between 1 and 40 then
-    raise exception 'A season needs between 1 and 40 rounds.';
-  end if;
-  if jsonb_typeof(p->'players') is distinct from 'array'
-     or exists (select 1 from jsonb_array_elements(p->'players') e
-                 where not (jsonb_typeof(e) = 'string'
-                            or (jsonb_typeof(e) = 'object' and coalesce(e->>'id', '') <> ''
-                                and coalesce(e->>'role', 'dj') in ('dj', 'spectator')))) then
-    raise exception 'The players don''t add up. Reload the page and try again.';
-  end if;
-  if (select count(distinct coalesce(e->>'id', e #>> '{}')) from jsonb_array_elements(p->'players') e
-       where jsonb_typeof(e) = 'string' or coalesce(e->>'role', 'dj') = 'dj') < 2 then
-    raise exception 'A season needs at least 2 DJs.';
-  end if;
-  if btrim(coalesce(p->>'name', '')) = '' then
-    raise exception 'Give the season a name.';
-  end if;
-  if exists (select 1 from jsonb_array_elements(p->'rounds') e where btrim(coalesce(e->>'name', '')) = '') then
-    raise exception 'Every round needs a name.';
-  end if;
-  first_close := (p->>'first_playlist_at')::timestamptz;
-  if first_close is null or first_close <= now() then
-    raise exception 'The first playlist has to be in the future.';
-  end if;
-
-  insert into public.site_seasons (key, name, description, point_budget, max_per_track, nonvoters_keep_points,
-                                   timing, submit_days, vote_days, songs_per_round, downvotes, max_down_per_track,
-                                   services, repeat_rule)
-  values (k, btrim(coalesce(p->>'name', '')), btrim(coalesce(p->>'description', '')),
-          coalesce((p->>'point_budget')::smallint, 19), coalesce((p->>'max_per_track')::smallint, 5),
-          coalesce((p->>'nonvoters_keep_points')::boolean, false), coalesce(p->>'timing', 'steady'),
-          coalesce((p->>'submit_days')::smallint, 2), coalesce((p->>'vote_days')::smallint, 5),
-          coalesce((p->>'songs_per_round')::smallint, 1), coalesce((p->>'downvotes')::smallint, 0),
-          coalesce((p->>'max_down_per_track')::smallint, 0),
-          coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), '{spotify,youtube,soundcloud}'),
-          coalesce(p->>'repeat_rule', 'warn'))
-  returning * into s;
-  insert into public.site_season_players (season_key, competitor_id, role)
-  select distinct on (x.id) k, x.id, x.role
-    from (select coalesce(e->>'id', e #>> '{}') as id,
-                 case when jsonb_typeof(e) = 'object' then coalesce(e->>'role', 'dj') else 'dj' end as role
-            from jsonb_array_elements(p->'players') e) x;
-
-  for item in select e from jsonb_array_elements(p->'rounds') e loop
-    n := n + 1;
-    if n = 1 then
-      closes := first_close;
-      opens := greatest(now(), public.site_add_days(closes, -s.submit_days));
-    else
-      opens := public.site_add_days(closes, s.vote_days);
-      closes := public.site_add_days(opens, s.submit_days);
-    end if;
-    insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                    point_budget, max_per_track, nonvoters_keep_points,
-                                    songs_per_round, downvotes, max_down_per_track, services, repeat_rule)
-    values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true,
-            public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points,
-            s.songs_per_round, s.downvotes, s.max_down_per_track, s.services, s.repeat_rule)
-    returning id into rid;
-    perform public.site_round_people_apply(rid, item->'roles', item->'prompters');
-  end loop;
-  return k;
-end;
-$$;
-
--- The caller's ballot, as before, and now: a Spectator votes too, with no
--- track of their own.
-create or replace function public.cast_ballot(p_round uuid, p_ballot jsonb)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  r public.site_rounds%rowtype;
-  mine uuid[];
-  sids uuid[];
-  pts int[];
-  cmts text[];
-  problem text;
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can vote.';
-  end if;
-  select * into r from public.site_rounds where id = p_round;
-  if not found then
-    raise exception 'That round doesn''t exist.';
-  end if;
-  if public.site_round_phase(p_round) <> 'voting' then
-    raise exception 'Voting for this round isn''t open.';
-  end if;
-  select array_agg(o.submission_id) into mine from public.site_submission_owners o
-   where o.round_id = p_round and o.user_id = uid;
-  if mine is null and public.site_user_role(p_round, uid) is distinct from 'spectator' then
-    raise exception 'Only players with a track in this round, and its Spectators, can vote.';
-  end if;
-  mine := coalesce(mine, '{}');
-  if jsonb_typeof(p_ballot) is distinct from 'array' or jsonb_array_length(p_ballot) > 150 then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-
-  select coalesce(array_agg((e->>'submission')::uuid), '{}'),
-         coalesce(array_agg((e->>'points')::int), '{}'),
-         coalesce(array_agg(coalesce(btrim(e->>'comment'), '')), '{}')
-    into sids, pts, cmts
-    from jsonb_array_elements(p_ballot) e;
-
-  if exists (select 1 from unnest(sids) s
-              where s is null or not exists (select 1 from public.site_submissions x
-                                              where x.id = s and x.round_id = p_round))
-     or (select count(distinct s) from unnest(sids) s) <> cardinality(sids) then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-  if exists (select 1 from unnest(cmts) c where char_length(c) > 2000) then
-    raise exception 'A comment can be at most 2000 characters.';
-  end if;
-
-  problem := public.ballot_problem(r.point_budget, r.max_per_track, r.downvotes, r.max_down_per_track, pts,
-                                   array(select s = any(mine) from unnest(sids) s));
-  if problem is not null then
-    raise exception '%', problem;
-  end if;
-
-  delete from public.site_votes where round_id = p_round and user_id = uid;
-  insert into public.site_votes (round_id, submission_id, user_id, points, comment)
-  select p_round, t.sid, uid, t.p, t.c
-    from unnest(sids, pts, cmts) as t(sid, p, c)
-   where t.p <> 0 or t.c <> '';
-  perform public.site_round_finish_early(p_round);
-end;
-$$;
-
--- Saves the caller's draft, as before, and now a Spectator's too.
-create or replace function public.save_ballot_draft(p_round uuid, p_ballot jsonb)
-returns timestamptz language plpgsql security definer set search_path = public as $$
-declare
-  uid uuid := auth.uid();
-  r public.site_rounds%rowtype;
-  mine uuid[];
-  sids uuid[];
-  pts int[];
-  cmts text[];
-  problem text;
-  at timestamptz := clock_timestamp();
-begin
-  if not public.is_member() then
-    raise exception 'Only league members can vote.';
-  end if;
-  select * into r from public.site_rounds where id = p_round;
-  if not found then
-    raise exception 'That round doesn''t exist.';
-  end if;
-  if public.site_round_phase(p_round) is distinct from 'voting' then
-    raise exception 'Voting for this round isn''t open.';
-  end if;
-  select array_agg(o.submission_id) into mine from public.site_submission_owners o
-   where o.round_id = p_round and o.user_id = uid;
-  if mine is null and public.site_user_role(p_round, uid) is distinct from 'spectator' then
-    raise exception 'Only players with a track in this round, and its Spectators, can vote.';
-  end if;
-  mine := coalesce(mine, '{}');
-  if jsonb_typeof(p_ballot) is distinct from 'array' or jsonb_array_length(p_ballot) > 150 then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-
-  select coalesce(array_agg((e->>'submission')::uuid), '{}'),
-         coalesce(array_agg((e->>'points')::int), '{}'),
-         coalesce(array_agg(coalesce(btrim(e->>'comment'), '')), '{}')
-    into sids, pts, cmts
-    from jsonb_array_elements(p_ballot) e;
-
-  if exists (select 1 from unnest(sids) s
-              where s is null or not exists (select 1 from public.site_submissions x
-                                              where x.id = s and x.round_id = p_round))
-     or (select count(distinct s) from unnest(sids) s) <> cardinality(sids) then
-    raise exception 'The ballot doesn''t add up. Reload the page and try again.';
-  end if;
-  if exists (select 1 from unnest(cmts) c where char_length(c) > 2000) then
-    raise exception 'A comment can be at most 2000 characters.';
-  end if;
-
-  problem := public.draft_problem(r.point_budget, r.max_per_track, r.downvotes, r.max_down_per_track, pts,
-                                  array(select s = any(mine) from unnest(sids) s));
-  if problem is not null then
-    raise exception '%', problem;
-  end if;
-
-  insert into public.site_ballot_drafts (round_id, user_id, ballot, saved_at)
-  values (p_round, uid,
-          (select coalesce(jsonb_agg(jsonb_build_object('submission', t.sid, 'points', t.p, 'comment', t.c)), '[]'::jsonb)
-             from unnest(sids, pts, cmts) as t(sid, p, c)
-            where t.p <> 0 or t.c <> ''),
-          at)
-  on conflict (round_id, user_id) do update set ballot = excluded.ballot, saved_at = excluded.saved_at;
-  return at;
-end;
-$$;
-
--- Accelerated and Speedy, as before, and now: submissions close once every
--- DJ who has joined the site has all of the round's songs in, and voting
--- once every DJ with a track and every Spectator who has joined has voted.
-create or replace function public.site_round_finish_early(p_round uuid)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  r public.site_rounds%rowtype;
-  s public.site_seasons%rowtype;
-  saved interval;
-begin
-  select * into r from public.site_rounds where id = p_round for update;
-  select * into s from public.site_seasons where key = r.season_key;
-  if not found or s.timing = 'steady' then return; end if;
-  if public.site_round_phase(p_round) = 'submitting' then
-    if not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                    where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'dj')
-       or exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                   where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'dj'
-                     and (select count(*) from public.site_submission_owners o
-                           where o.round_id = p_round and o.user_id = m.user_id) < r.songs_per_round) then
-      return;
-    end if;
-    saved := r.closes_at - now();
-    update public.site_rounds set closed_at = now() where id = p_round;
-    if s.timing = 'speedy' then
-      -- voting keeps its full length, so its deadline must not fall before
-      -- the old submission deadline: that deadline becomes now too
-      update public.site_rounds set closes_at = now(), voting_closes_at = voting_closes_at - saved where id = p_round;
-      perform public.site_season_shift(s.key, saved);
-    end if;
-  elsif public.site_round_phase(p_round) = 'voting' then
-    if exists (select 1 from public.site_submission_owners o
-                where o.round_id = p_round
-                  and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id))
-       or exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                   where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'spectator'
-                     and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = m.user_id)) then
-      return;
-    end if;
-    saved := r.voting_closes_at - now();
-    update public.site_rounds set voting_closed_at = now() where id = p_round;
-    if s.timing = 'speedy' then
-      perform public.site_season_shift(s.key, saved);
-    end if;
-  end if;
-end;
-$$;
-
--- The reminder finder, as before, and now: "a round is open, send your
--- track" goes to its DJs only, and the voting reminders to its Spectators
--- who haven't voted, as well as to everyone with a track who hasn't.
-create or replace function public.reminders_claim(p_channels text[])
-returns table (round_id uuid, kind text, user_id uuid, channel text, round_name text,
-               closes_at timestamptz, email text, subscriptions jsonb)
-language sql security definer set search_path = public as $$
-  with rounds as (
-    select r.*, public.site_round_phase(r.id) as phase,
-           coalesce(r.closed_at, r.closes_at) as voting_opened
-      from public.site_rounds r),
-  targets as (
-    select r.id as round_id, 'round_open'::text as kind, m.user_id
-      from rounds r cross join public.members m
-     where r.phase = 'submitting' and r.opens_at > now() - interval '6 hours'
-       and public.site_round_role(r.id, m.competitor_id) = 'dj'
-    union all
-    select r.id, 'playlist_ready', m.user_id
-      from rounds r cross join public.members m
-     where r.playlists_built_at is not null and r.playlists_built_at > now() - interval '12 hours'
-    union all
-    select r.id, k.kind, w.user_id
-      from rounds r
-      cross join lateral (
-        select t.kind from (values
-            ('vote_halfway', r.voting_opened + (r.voting_closes_at - r.voting_opened) / 2),
-            ('vote_5h', r.voting_closes_at - interval '5 hours'),
-            ('vote_2h', r.voting_closes_at - interval '2 hours'),
-            ('vote_1h', r.voting_closes_at - interval '1 hour')) as t(kind, due)
-         where t.due <= now() and t.due >= r.voting_opened
-         order by t.due desc limit 1) k
-      join (select o.round_id, o.user_id from public.site_submission_owners o
-            union
-            select x.id, m.user_id from public.site_rounds x
-              join public.site_season_players p on p.season_key = x.season_key
-              join public.members m on m.competitor_id = p.competitor_id
-             where public.site_round_role(x.id, p.competitor_id) = 'spectator') w on w.round_id = r.id
-     where r.phase = 'voting'
-       and not exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = w.user_id)),
-  -- only the kinds the member wants (all, unless they turned one off)
-  chosen as (
-    select t.* from targets t
-     where coalesce((select case when t.kind = 'round_open' then rs.round_open
-                                 when t.kind = 'playlist_ready' then rs.playlist_ready
-                                 else rs.voting end
-                       from public.reminder_settings rs where rs.user_id = t.user_id), true)),
-  wanted as (
-    select t.round_id, t.kind, t.user_id, 'push'::text as channel from chosen t
-     where 'push' = any(p_channels)
-       and exists (select 1 from public.push_subscriptions s where s.user_id = t.user_id)
-    union all
-    select t.round_id, t.kind, t.user_id, 'email' from chosen t
-     where 'email' = any(p_channels)
-       and coalesce((select rs.email_on from public.reminder_settings rs where rs.user_id = t.user_id), true)
-       and exists (select 1 from auth.users u where u.id = t.user_id and u.email is not null)),
-  claimed as (
-    insert into public.reminders_sent (round_id, kind, user_id, channel)
-    select w.round_id, w.kind, w.user_id, w.channel from wanted w
-    on conflict do nothing
-    returning reminders_sent.round_id, reminders_sent.kind, reminders_sent.user_id, reminders_sent.channel)
-  select c.round_id, c.kind, c.user_id, c.channel, r.name,
-         case when c.kind like 'vote%' then r.voting_closes_at else r.closes_at end,
-         case when c.channel = 'email' then (select u.email from auth.users u where u.id = c.user_id) end,
-         case when c.channel = 'push' then (
-           select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
-             from public.push_subscriptions s where s.user_id = c.user_id) end
-    from claimed c join public.site_rounds r on r.id = c.round_id;
-$$;
-
--- Where the caller stands in a lounge, as before, and now a Spectator
--- could get in too.
-create or replace function public.lounge_state(p_round uuid, p_practice boolean)
-returns table (phase text, voters int, is_in boolean, eligible boolean, needed int)
-language sql stable security definer set search_path = public as $$
-  select
-    case when p_practice then 'voting'
-         when not r.votes_on_site then 'closed'
-         else coalesce(nullif(public.site_round_phase(r.id), 'submitting'), 'closed') end,
-    case when p_practice
-         then (select count(*)::int from public.site_demo_ballots d
-                where d.source_round = r.id and jsonb_array_length(d.ballot) > 0)
-         else (select count(distinct v.user_id)::int from public.site_votes v where v.round_id = r.id) end,
-    case when p_practice
-         then exists (select 1 from public.site_demo_ballots d
-                       where d.user_id = auth.uid() and d.source_round = r.id and jsonb_array_length(d.ballot) > 0)
-         else exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = auth.uid()) end,
-    case when p_practice then public.is_member()
-         else exists (select 1 from public.site_submission_owners o where o.round_id = r.id and o.user_id = auth.uid())
-              or public.site_user_role(r.id, auth.uid()) = 'spectator' end,
-    case when p_practice then 1 else 3 end
-    from public.site_rounds r
-   where r.id = p_round and public.is_member();
-$$;
 
 revoke all on function public.site_round_role(uuid, text) from public, anon, authenticated;
 revoke all on function public.site_user_role(uuid, uuid) from public, anon, authenticated;
@@ -4287,46 +2968,6 @@ grant execute on function public.set_site_season_roster(text, jsonb) to authenti
 
 -- ---------------------------------------------------------------- Spectators' podium points
 
--- Finished rounds voted here, for publish.py, as before, and now: each
--- round's Spectators, by player id.
-create or replace function public.site_rounds_export()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object(
-    'rounds', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', r.id, 'season_key', r.season_key, 'name', r.name, 'prompt', r.prompt,
-        'created_at', r.opens_at, 'voting_ended_at', coalesce(r.voting_closed_at, r.voting_closes_at),
-        'spotify_playlist', r.spotify_playlist, 'point_budget', r.point_budget,
-        'nonvoters_keep_points', r.nonvoters_keep_points,
-        -- who voted without a track (README, Spectators' podium points)
-        'spectators', coalesce((
-          select jsonb_agg(p.competitor_id order by p.competitor_id)
-            from public.site_season_players p
-           where p.season_key = r.season_key
-             and public.site_round_role(r.id, p.competitor_id) = 'spectator'), '[]'::jsonb),
-        'submissions', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', s.id, 'tag', s.tag, 'platform', s.platform, 'track', s.track,
-            'title', s.title, 'artist', s.artist, 'spotify_match', s.spotify_match,
-            'position', s.position, 'note', coalesce(n.note, ''), 'submitter', m.competitor_id) order by s.tag)
-            from public.site_submissions s
-            left join public.site_submission_notes n on n.submission_id = s.id
-            left join public.site_submission_owners o on o.submission_id = s.id
-            left join public.members m on m.user_id = o.user_id
-           where s.round_id = r.id), '[]'::jsonb),
-        'votes', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'submission', v.submission_id, 'voter', m.competitor_id, 'points', v.points,
-            'comment', v.comment, 'cast_at', v.cast_at) order by v.submission_id, m.competitor_id)
-            from public.site_votes v
-            join public.members m on m.user_id = v.user_id
-           where v.round_id = r.id), '[]'::jsonb)
-      ) order by r.opens_at, r.created_at)
-        from public.site_rounds r
-       where r.votes_on_site and public.site_round_phase(r.id) = 'finished'), '[]'::jsonb),
-    'players', coalesce((select jsonb_object_agg(p.competitor_id, p.name) from public.players p), '{}'::jsonb),
-    'seasons', coalesce((select jsonb_object_agg(s.key, s.name) from public.site_seasons s), '{}'::jsonb));
-$$;
 
 -- Hidden prompts and guesses (README, Hidden prompts and guesses). The
 -- same as supabase/migrations/2026-10-29_hidden_prompts.sql.
@@ -4384,10 +3025,8 @@ grant select (id, season_key, closes_at, closed_at, created_at, spotify_playlist
               opens_at, songs_per_round, downvotes, max_down_per_track, services, repeat_rule, hide_prompt, hide_prompter)
   on table public.site_rounds to authenticated;
 
--- The rounds for the pages, newest opening first, the latest 100, with who
--- wrote each and its own roles. For a Spectator in a round that hides
--- them: "Round 3" for the name, no prompt, no prompters, and
--- prompt_hidden / prompter_hidden saying so.
+-- The rounds for the pages, as before, and now: whether the round's season
+-- is paused and until when, the round's own days, and who's sitting it out.
 create or replace function public.site_rounds_list()
 returns jsonb language sql stable security definer set search_path = public as $$
   select coalesce(jsonb_agg(x.row order by x.opens_at desc), '[]'::jsonb)
@@ -4404,6 +3043,13 @@ returns jsonb language sql stable security definer set search_path = public as $
         'point_budget', r.point_budget, 'max_per_track', r.max_per_track, 'nonvoters_keep_points', r.nonvoters_keep_points,
         'songs_per_round', r.songs_per_round, 'downvotes', r.downvotes, 'max_down_per_track', r.max_down_per_track,
         'services', r.services, 'repeat_rule', r.repeat_rule,
+        'submit_days', r.submit_days, 'vote_days', r.vote_days,
+        'paused', public.site_season_paused(r.season_key),
+        'paused_until', (select p.resume_at from public.site_season_pauses p
+                          where p.season_key = r.season_key and p.ended_at is null),
+        'site_round_sitouts', coalesce((
+          select jsonb_agg(jsonb_build_object('competitor_id', o.competitor_id, 'status', o.status) order by o.competitor_id)
+            from public.site_round_sitouts o where o.round_id = r.id), '[]'::jsonb),
         'site_round_prompters', case when h.prompter then '[]'::jsonb else coalesce((
           select jsonb_agg(jsonb_build_object('competitor_id', p.competitor_id) order by p.competitor_id)
             from public.site_round_prompters p where p.round_id = r.id), '[]'::jsonb) end,
@@ -4605,220 +3251,6 @@ begin
 end;
 $$;
 
--- Sets up a season, as before, and now: each round can hide its prompt
--- and its prompter from Spectators ({hide_prompt, hide_prompter}).
-create or replace function public.create_site_season(p jsonb)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  k text := p->>'key';
-  s public.site_seasons%rowtype;
-  first_close timestamptz;
-  item jsonb;
-  opens timestamptz;
-  closes timestamptz;
-  rid uuid;
-  n int := 0;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can set up a season.';
-  end if;
-  if k is null or k !~ '^season[0-9]+$' or substring(k from 7)::int < 4 then
-    raise exception 'A season set up on the site is Season 4 or later.';
-  end if;
-  if exists (select 1 from public.site_seasons x where x.key = k)
-     or exists (select 1 from public.site_rounds x where x.season_key = k) then
-    raise exception 'That season already exists.';
-  end if;
-  if jsonb_typeof(p->'rounds') is distinct from 'array' or jsonb_array_length(p->'rounds') not between 1 and 40 then
-    raise exception 'A season needs between 1 and 40 rounds.';
-  end if;
-  if jsonb_typeof(p->'players') is distinct from 'array'
-     or exists (select 1 from jsonb_array_elements(p->'players') e
-                 where not (jsonb_typeof(e) = 'string'
-                            or (jsonb_typeof(e) = 'object' and coalesce(e->>'id', '') <> ''
-                                and coalesce(e->>'role', 'dj') in ('dj', 'spectator')))) then
-    raise exception 'The players don''t add up. Reload the page and try again.';
-  end if;
-  if (select count(distinct coalesce(e->>'id', e #>> '{}')) from jsonb_array_elements(p->'players') e
-       where jsonb_typeof(e) = 'string' or coalesce(e->>'role', 'dj') = 'dj') < 2 then
-    raise exception 'A season needs at least 2 DJs.';
-  end if;
-  if btrim(coalesce(p->>'name', '')) = '' then
-    raise exception 'Give the season a name.';
-  end if;
-  if exists (select 1 from jsonb_array_elements(p->'rounds') e where btrim(coalesce(e->>'name', '')) = '') then
-    raise exception 'Every round needs a name.';
-  end if;
-  first_close := (p->>'first_playlist_at')::timestamptz;
-  if first_close is null or first_close <= now() then
-    raise exception 'The first playlist has to be in the future.';
-  end if;
-
-  insert into public.site_seasons (key, name, description, point_budget, max_per_track, nonvoters_keep_points,
-                                   timing, submit_days, vote_days, songs_per_round, downvotes, max_down_per_track,
-                                   services, repeat_rule)
-  values (k, btrim(coalesce(p->>'name', '')), btrim(coalesce(p->>'description', '')),
-          coalesce((p->>'point_budget')::smallint, 19), coalesce((p->>'max_per_track')::smallint, 5),
-          coalesce((p->>'nonvoters_keep_points')::boolean, false), coalesce(p->>'timing', 'steady'),
-          coalesce((p->>'submit_days')::smallint, 2), coalesce((p->>'vote_days')::smallint, 5),
-          coalesce((p->>'songs_per_round')::smallint, 1), coalesce((p->>'downvotes')::smallint, 0),
-          coalesce((p->>'max_down_per_track')::smallint, 0),
-          coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), '{spotify,youtube,soundcloud}'),
-          coalesce(p->>'repeat_rule', 'warn'))
-  returning * into s;
-  insert into public.site_season_players (season_key, competitor_id, role)
-  select distinct on (x.id) k, x.id, x.role
-    from (select coalesce(e->>'id', e #>> '{}') as id,
-                 case when jsonb_typeof(e) = 'object' then coalesce(e->>'role', 'dj') else 'dj' end as role
-            from jsonb_array_elements(p->'players') e) x;
-
-  for item in select e from jsonb_array_elements(p->'rounds') e loop
-    n := n + 1;
-    if n = 1 then
-      closes := first_close;
-      opens := greatest(now(), public.site_add_days(closes, -s.submit_days));
-    else
-      opens := public.site_add_days(closes, s.vote_days);
-      closes := public.site_add_days(opens, s.submit_days);
-    end if;
-    insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                    point_budget, max_per_track, nonvoters_keep_points,
-                                    songs_per_round, downvotes, max_down_per_track, services, repeat_rule,
-                                    hide_prompt, hide_prompter)
-    values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true,
-            public.site_add_days(closes, s.vote_days), s.point_budget, s.max_per_track, s.nonvoters_keep_points,
-            s.songs_per_round, s.downvotes, s.max_down_per_track, s.services, s.repeat_rule,
-            coalesce((item->>'hide_prompt')::boolean, false), coalesce((item->>'hide_prompter')::boolean, false))
-    returning id into rid;
-    perform public.site_round_people_apply(rid, item->'roles', item->'prompters');
-  end loop;
-  return k;
-end;
-$$;
-
--- The reminder finder, as before, and now: a Spectator in a round that
--- hides its prompt gets "Season 4, Round 3" for its name.
-create or replace function public.reminders_claim(p_channels text[])
-returns table (round_id uuid, kind text, user_id uuid, channel text, round_name text,
-               closes_at timestamptz, email text, subscriptions jsonb)
-language sql security definer set search_path = public as $$
-  with rounds as (
-    select r.*, public.site_round_phase(r.id) as phase,
-           coalesce(r.closed_at, r.closes_at) as voting_opened
-      from public.site_rounds r),
-  targets as (
-    select r.id as round_id, 'round_open'::text as kind, m.user_id
-      from rounds r cross join public.members m
-     where r.phase = 'submitting' and r.opens_at > now() - interval '6 hours'
-       and public.site_round_role(r.id, m.competitor_id) = 'dj'
-    union all
-    select r.id, 'playlist_ready', m.user_id
-      from rounds r cross join public.members m
-     where r.playlists_built_at is not null and r.playlists_built_at > now() - interval '12 hours'
-    union all
-    select r.id, k.kind, w.user_id
-      from rounds r
-      cross join lateral (
-        select t.kind from (values
-            ('vote_halfway', r.voting_opened + (r.voting_closes_at - r.voting_opened) / 2),
-            ('vote_5h', r.voting_closes_at - interval '5 hours'),
-            ('vote_2h', r.voting_closes_at - interval '2 hours'),
-            ('vote_1h', r.voting_closes_at - interval '1 hour')) as t(kind, due)
-         where t.due <= now() and t.due >= r.voting_opened
-         order by t.due desc limit 1) k
-      join (select o.round_id, o.user_id from public.site_submission_owners o
-            union
-            select x.id, m.user_id from public.site_rounds x
-              join public.site_season_players p on p.season_key = x.season_key
-              join public.members m on m.competitor_id = p.competitor_id
-             where public.site_round_role(x.id, p.competitor_id) = 'spectator') w on w.round_id = r.id
-     where r.phase = 'voting'
-       and not exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = w.user_id)),
-  -- only the kinds the member wants (all, unless they turned one off)
-  chosen as (
-    select t.* from targets t
-     where coalesce((select case when t.kind = 'round_open' then rs.round_open
-                                 when t.kind = 'playlist_ready' then rs.playlist_ready
-                                 else rs.voting end
-                       from public.reminder_settings rs where rs.user_id = t.user_id), true)),
-  wanted as (
-    select t.round_id, t.kind, t.user_id, 'push'::text as channel from chosen t
-     where 'push' = any(p_channels)
-       and exists (select 1 from public.push_subscriptions s where s.user_id = t.user_id)
-    union all
-    select t.round_id, t.kind, t.user_id, 'email' from chosen t
-     where 'email' = any(p_channels)
-       and coalesce((select rs.email_on from public.reminder_settings rs where rs.user_id = t.user_id), true)
-       and exists (select 1 from auth.users u where u.id = t.user_id and u.email is not null)),
-  claimed as (
-    insert into public.reminders_sent (round_id, kind, user_id, channel)
-    select w.round_id, w.kind, w.user_id, w.channel from wanted w
-    on conflict do nothing
-    returning reminders_sent.round_id, reminders_sent.kind, reminders_sent.user_id, reminders_sent.channel)
-  select c.round_id, c.kind, c.user_id, c.channel,
-         case when public.site_hides_from(c.round_id, c.user_id, 'prompt')
-              then coalesce((select s.name || ', ' from public.site_seasons s where s.key = r.season_key), '')
-                   || public.site_round_public_name(r.id)
-              else r.name end,
-         case when c.kind like 'vote%' then r.voting_closes_at else r.closes_at end,
-         case when c.channel = 'email' then (select u.email from auth.users u where u.id = c.user_id) end,
-         case when c.channel = 'push' then (
-           select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
-             from public.push_subscriptions s where s.user_id = c.user_id) end
-    from claimed c join public.site_rounds r on r.id = c.round_id;
-$$;
-
--- Finished rounds voted here, for publish.py, as before, and now: what
--- each hid from its Spectators, and their guesses.
-create or replace function public.site_rounds_export()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select jsonb_build_object(
-    'rounds', coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', r.id, 'season_key', r.season_key, 'name', r.name, 'prompt', r.prompt,
-        'created_at', r.opens_at, 'voting_ended_at', coalesce(r.voting_closed_at, r.voting_closes_at),
-        'spotify_playlist', r.spotify_playlist, 'point_budget', r.point_budget,
-        'nonvoters_keep_points', r.nonvoters_keep_points,
-        'hide_prompt', r.hide_prompt, 'hide_prompter', r.hide_prompter,
-        -- the Spectators' guesses (README, Hidden prompts and guesses)
-        'guesses', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'spectator', m.competitor_id, 'guess', g.guess, 'prompter', g.prompter, 'score', g.score,
-            'prompter_correct', g.prompter is not null and exists (
-              select 1 from public.site_round_prompters p where p.round_id = r.id and p.competitor_id = g.prompter))
-            order by m.competitor_id)
-            from public.site_prompt_guesses g
-            join public.members m on m.user_id = g.user_id
-           where g.round_id = r.id), '[]'::jsonb),
-        -- who voted without a track (README, Spectators' podium points)
-        'spectators', coalesce((
-          select jsonb_agg(p.competitor_id order by p.competitor_id)
-            from public.site_season_players p
-           where p.season_key = r.season_key
-             and public.site_round_role(r.id, p.competitor_id) = 'spectator'), '[]'::jsonb),
-        'submissions', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', s.id, 'tag', s.tag, 'platform', s.platform, 'track', s.track,
-            'title', s.title, 'artist', s.artist, 'spotify_match', s.spotify_match,
-            'position', s.position, 'note', coalesce(n.note, ''), 'submitter', m.competitor_id) order by s.tag)
-            from public.site_submissions s
-            left join public.site_submission_notes n on n.submission_id = s.id
-            left join public.site_submission_owners o on o.submission_id = s.id
-            left join public.members m on m.user_id = o.user_id
-           where s.round_id = r.id), '[]'::jsonb),
-        'votes', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'submission', v.submission_id, 'voter', m.competitor_id, 'points', v.points,
-            'comment', v.comment, 'cast_at', v.cast_at) order by v.submission_id, m.competitor_id)
-            from public.site_votes v
-            join public.members m on m.user_id = v.user_id
-           where v.round_id = r.id), '[]'::jsonb)
-      ) order by r.opens_at, r.created_at)
-        from public.site_rounds r
-       where r.votes_on_site and public.site_round_phase(r.id) = 'finished'), '[]'::jsonb),
-    'players', coalesce((select jsonb_object_agg(p.competitor_id, p.name) from public.players p), '{}'::jsonb),
-    'seasons', coalesce((select jsonb_object_agg(s.key, s.name) from public.site_seasons s), '{}'::jsonb));
-$$;
 
 revoke all on function public.site_rounds_hiding_fixed() from public, anon, authenticated;
 -- the policies above call it, and a policy runs with the reader's own
@@ -6120,47 +4552,6 @@ begin
 end;
 $$;
 
--- For the sender: announcements whose time has come (in the last day) and
--- not pushed yet, to every member who wants them (a season's only to its
--- players and the commissioners), and the one-member notices; each marked
--- pushed in the same step, so none goes twice.
-create or replace function public.announcements_claim()
-returns table (announcement_id uuid, body text, author text, user_id uuid, subscriptions jsonb)
-language plpgsql security definer set search_path = public as $$
-#variable_conflict use_column
-begin
-  perform pg_advisory_xact_lock(hashtext('pfml.announcements_claim'));
-  return query
-  with fresh as (
-    update public.site_announcements a set pushed_at = now()
-     where a.pushed_at is null and coalesce(a.send_at, a.created_at) <= now()
-       and coalesce(a.send_at, a.created_at) > now() - interval '1 day'
-    returning a.id, a.body, a.created_by, a.season_key),
-  notes as (
-    update public.site_push_notices n set pushed_at = now()
-     where n.pushed_at is null and n.created_at > now() - interval '1 day'
-    returning n.id, n.body, n.author, n.user_id, n.kind)
-  select f.id, f.body,
-         coalesce((select p.name from public.members am join public.players p on p.competitor_id = am.competitor_id
-                    where am.user_id = f.created_by), 'A commissioner'),
-         m.user_id,
-         (select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
-            from public.push_subscriptions s where s.user_id = m.user_id)
-    from fresh f cross join public.members m
-   where exists (select 1 from public.push_subscriptions s where s.user_id = m.user_id)
-     and coalesce((select rs.announcements from public.reminder_settings rs where rs.user_id = m.user_id), true)
-     and (f.season_key is null or m.role in ('commissioner', 'admin')
-          or exists (select 1 from public.site_season_players sp where sp.season_key = f.season_key and sp.competitor_id = m.competitor_id))
-  union all
-  select n.id, n.body, n.author, n.user_id,
-         (select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
-            from public.push_subscriptions s where s.user_id = n.user_id)
-    from notes n
-   where exists (select 1 from public.push_subscriptions s where s.user_id = n.user_id)
-     and coalesce((select case n.kind when 'nudge_submit' then rs.round_open when 'nudge_vote' then rs.voting else rs.announcements end
-                     from public.reminder_settings rs where rs.user_id = n.user_id), true);
-end;
-$$;
 
 -- ---------------------------------------------------------------- the season's clock, pause-aware
 
@@ -6205,336 +4596,6 @@ drop trigger if exists site_owner_not_sitting_out on public.site_submission_owne
 create trigger site_owner_not_sitting_out before insert on public.site_submission_owners
   for each row execute function public.site_owner_not_sitting_out();
 
--- The times guard, as before, and now: nobody signed in moves a deadline
--- while the season is paused.
-create or replace function public.site_rounds_times_guard()
-returns trigger language plpgsql set search_path = public as $$
-declare
-  started boolean;
-  subs_closed boolean;
-  votes_closed boolean;
-begin
-  if current_user <> 'authenticated' then
-    return new;
-  end if;
-  if tg_op = 'INSERT' then
-    if exists (select 1 from public.site_seasons s where s.key = new.season_key) then
-      raise exception 'Add a round to this season from its section on the Commissioner page.';
-    end if;
-    if new.votes_on_site then
-      raise exception 'Only a season set up on the site votes on the site.';
-    end if;
-    if new.closes_at <= now() then
-      raise exception 'The closing time has to be in the future.';
-    end if;
-    new.opens_at := now();
-    new.closed_at := null;
-    new.voting_closed_at := null;
-    return new;
-  end if;
-
-  if (new.opens_at, new.closes_at, new.closed_at, new.voting_closes_at, new.voting_closed_at)
-     is distinct from (old.opens_at, old.closes_at, old.closed_at, old.voting_closes_at, old.voting_closed_at)
-     and public.site_season_paused(old.season_key) then
-    raise exception 'The league is paused. Resume it before changing a deadline.';
-  end if;
-
-  started := now() >= old.opens_at;
-  if new.opens_at is distinct from old.opens_at then
-    if started then
-      raise exception 'This round has opened, so its opening time can''t change.';
-    end if;
-    if new.opens_at <= now() then
-      raise exception 'The opening time has to be in the future.';
-    end if;
-  end if;
-  if new.season_key is distinct from old.season_key
-     and exists (select 1 from public.site_seasons s where s.key in (old.season_key, new.season_key)) then
-    raise exception 'A round can''t move into or out of a season set up on the site.';
-  end if;
-
-  subs_closed := old.closed_at is not null or now() >= old.closes_at;
-  if subs_closed and (new.closes_at is distinct from old.closes_at or new.closed_at is distinct from old.closed_at) then
-    raise exception 'Submissions for this round have closed, so its deadline can''t change.';
-  end if;
-  if subs_closed and new.season_key is distinct from old.season_key then
-    raise exception 'A round can''t move to another season once submissions have closed.';
-  end if;
-  if new.closes_at is distinct from old.closes_at and new.closes_at <= now() then
-    raise exception 'The closing time has to be in the future.';
-  end if;
-  if new.closed_at is distinct from old.closed_at then
-    if not started then
-      raise exception 'This round hasn''t opened yet.';
-    end if;
-    new.closed_at := now();
-  end if;
-
-  votes_closed := old.voting_closed_at is not null or (old.voting_closes_at is not null and now() >= old.voting_closes_at);
-  if votes_closed and (new.voting_closes_at is distinct from old.voting_closes_at
-                       or new.voting_closed_at is distinct from old.voting_closed_at) then
-    raise exception 'Voting for this round has closed, so its deadline can''t change.';
-  end if;
-  if new.voting_closes_at is distinct from old.voting_closes_at and new.voting_closes_at <= now() then
-    raise exception 'The voting deadline has to be in the future.';
-  end if;
-  if new.voting_closed_at is distinct from old.voting_closed_at then
-    if subs_closed is false then
-      raise exception 'Voting can''t close before submissions do.';
-    end if;
-    new.voting_closed_at := now();
-  end if;
-  return new;
-end;
-$$;
-
--- Lays out a season's rounds that haven't opened, as before, and now: each
--- with its own days when it has them, and, while the season is paused,
--- none opening before the pause's held end.
-create or replace function public.site_season_reschedule(p_season text)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  s public.site_seasons%rowtype;
-  r record;
-  prev_vote timestamptz;
-  opens timestamptz;
-  closes timestamptz;
-  held timestamptz;
-begin
-  select * into s from public.site_seasons where key = p_season;
-  if not found then return; end if;
-  perform public.site_quiet();
-  select public.site_add_days(p.started_at, p.hold_days) into held from public.site_season_pauses p
-   where p.season_key = p_season and p.ended_at is null and p.started_at is not null;
-  select x.voting_closes_at into prev_vote from public.site_rounds x
-   where x.season_key = p_season and x.opens_at <= now() order by x.opens_at desc limit 1;
-  for r in select x.id, x.closes_at, coalesce(x.submit_days, s.submit_days) as sd, coalesce(x.vote_days, s.vote_days) as vd
-             from public.site_rounds x
-            where x.season_key = p_season and x.opens_at > now() order by x.opens_at, x.created_at, x.id loop
-    if prev_vote is null then
-      closes := r.closes_at;
-      opens := greatest(now(), public.site_add_days(closes, -r.sd));
-    else
-      opens := greatest(now(), prev_vote, held);
-      closes := public.site_add_days(opens, r.sd);
-    end if;
-    prev_vote := public.site_add_days(closes, r.vd);
-    update public.site_rounds set opens_at = opens, closes_at = closes, voting_closes_at = prev_vote where id = r.id;
-  end loop;
-end;
-$$;
-
--- Speedy's shift, as before, made quietly.
-create or replace function public.site_season_shift(p_season text, p_by interval)
-returns void language plpgsql security definer set search_path = public as $$
-begin
-  perform public.site_quiet();
-  update public.site_rounds
-     set opens_at = greatest(now(), opens_at - p_by), closes_at = closes_at - p_by, voting_closes_at = voting_closes_at - p_by
-   where season_key = p_season and opens_at > now();
-end;
-$$;
-
--- Accelerated and Speedy, as before, and now: never while the season is
--- paused, and never waiting on someone sitting the round out.
-create or replace function public.site_round_finish_early(p_round uuid)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  r public.site_rounds%rowtype;
-  s public.site_seasons%rowtype;
-  saved interval;
-begin
-  select * into r from public.site_rounds where id = p_round for update;
-  select * into s from public.site_seasons where key = r.season_key;
-  if not found or s.timing = 'steady' or public.site_season_paused(s.key) then return; end if;
-  perform public.site_quiet();
-  if public.site_round_phase(p_round) = 'submitting' then
-    if not exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                    where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'dj'
-                      and not public.site_sitting_out(p_round, p.competitor_id))
-       or exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                   where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'dj'
-                     and not public.site_sitting_out(p_round, p.competitor_id)
-                     and (select count(*) from public.site_submission_owners o
-                           where o.round_id = p_round and o.user_id = m.user_id) < r.songs_per_round) then
-      return;
-    end if;
-    saved := r.closes_at - now();
-    update public.site_rounds set closed_at = now() where id = p_round;
-    if s.timing = 'speedy' then
-      -- voting keeps its full length, so its deadline must not fall before
-      -- the old submission deadline: that deadline becomes now too
-      update public.site_rounds set closes_at = now(), voting_closes_at = voting_closes_at - saved where id = p_round;
-      perform public.site_season_shift(s.key, saved);
-    end if;
-  elsif public.site_round_phase(p_round) = 'voting' then
-    if exists (select 1 from public.site_submission_owners o
-                where o.round_id = p_round
-                  and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = o.user_id))
-       or exists (select 1 from public.site_season_players p join public.members m on m.competitor_id = p.competitor_id
-                   where p.season_key = s.key and public.site_round_role(p_round, p.competitor_id) = 'spectator'
-                     and not public.site_sitting_out(p_round, p.competitor_id)
-                     and not exists (select 1 from public.site_votes v where v.round_id = p_round and v.user_id = m.user_id)) then
-      return;
-    end if;
-    saved := r.voting_closes_at - now();
-    update public.site_rounds set voting_closed_at = now() where id = p_round;
-    if s.timing = 'speedy' then
-      perform public.site_season_shift(s.key, saved);
-    end if;
-  end if;
-end;
-$$;
-
--- The reminder finder, as before, and now: nothing for a paused season,
--- and nothing to anyone sitting the round out.
-create or replace function public.reminders_claim(p_channels text[])
-returns table (round_id uuid, kind text, user_id uuid, channel text, round_name text,
-               closes_at timestamptz, email text, subscriptions jsonb)
-language sql security definer set search_path = public as $$
-  with rounds as (
-    select r.*, public.site_round_phase(r.id) as phase,
-           coalesce(r.closed_at, r.closes_at) as voting_opened
-      from public.site_rounds r
-     where not public.site_season_paused(r.season_key)),
-  targets as (
-    select r.id as round_id, 'round_open'::text as kind, m.user_id
-      from rounds r cross join public.members m
-     where r.phase = 'submitting' and r.opens_at > now() - interval '6 hours'
-       and public.site_round_role(r.id, m.competitor_id) = 'dj'
-       and not public.site_sitting_out(r.id, m.competitor_id)
-    union all
-    select r.id, 'playlist_ready', m.user_id
-      from rounds r cross join public.members m
-     where r.playlists_built_at is not null and r.playlists_built_at > now() - interval '12 hours'
-    union all
-    select r.id, k.kind, w.user_id
-      from rounds r
-      cross join lateral (
-        select t.kind from (values
-            ('vote_halfway', r.voting_opened + (r.voting_closes_at - r.voting_opened) / 2),
-            ('vote_5h', r.voting_closes_at - interval '5 hours'),
-            ('vote_2h', r.voting_closes_at - interval '2 hours'),
-            ('vote_1h', r.voting_closes_at - interval '1 hour')) as t(kind, due)
-         where t.due <= now() and t.due >= r.voting_opened
-         order by t.due desc limit 1) k
-      join (select o.round_id, o.user_id from public.site_submission_owners o
-            union
-            select x.id, m.user_id from public.site_rounds x
-              join public.site_season_players p on p.season_key = x.season_key
-              join public.members m on m.competitor_id = p.competitor_id
-             where public.site_round_role(x.id, p.competitor_id) = 'spectator'
-               and not public.site_sitting_out(x.id, p.competitor_id)) w on w.round_id = r.id
-     where r.phase = 'voting'
-       and not exists (select 1 from public.site_votes v where v.round_id = r.id and v.user_id = w.user_id)),
-  -- only the kinds the member wants (all, unless they turned one off)
-  chosen as (
-    select t.* from targets t
-     where coalesce((select case when t.kind = 'round_open' then rs.round_open
-                                 when t.kind = 'playlist_ready' then rs.playlist_ready
-                                 else rs.voting end
-                       from public.reminder_settings rs where rs.user_id = t.user_id), true)),
-  wanted as (
-    select t.round_id, t.kind, t.user_id, 'push'::text as channel from chosen t
-     where 'push' = any(p_channels)
-       and exists (select 1 from public.push_subscriptions s where s.user_id = t.user_id)
-    union all
-    select t.round_id, t.kind, t.user_id, 'email' from chosen t
-     where 'email' = any(p_channels)
-       and coalesce((select rs.email_on from public.reminder_settings rs where rs.user_id = t.user_id), true)
-       and exists (select 1 from auth.users u where u.id = t.user_id and u.email is not null)),
-  claimed as (
-    insert into public.reminders_sent (round_id, kind, user_id, channel)
-    select w.round_id, w.kind, w.user_id, w.channel from wanted w
-    on conflict do nothing
-    returning reminders_sent.round_id, reminders_sent.kind, reminders_sent.user_id, reminders_sent.channel)
-  select c.round_id, c.kind, c.user_id, c.channel,
-         case when public.site_hides_from(c.round_id, c.user_id, 'prompt')
-              then coalesce((select s.name || ', ' from public.site_seasons s where s.key = r.season_key), '')
-                   || public.site_round_public_name(r.id)
-              else r.name end,
-         case when c.kind like 'vote%' then r.voting_closes_at else r.closes_at end,
-         case when c.channel = 'email' then (select u.email from auth.users u where u.id = c.user_id) end,
-         case when c.channel = 'push' then (
-           select coalesce(jsonb_agg(jsonb_build_object('endpoint', s.endpoint, 'p256dh', s.p256dh, 'auth', s.auth)), '[]'::jsonb)
-             from public.push_subscriptions s where s.user_id = c.user_id) end
-    from claimed c join public.site_rounds r on r.id = c.round_id;
-$$;
-
--- Reorders a round that hasn't opened, as before, and now logged.
-create or replace function public.move_site_season_round(p_round uuid, p_earlier boolean)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  r public.site_rounds%rowtype;
-  o public.site_rounds%rowtype;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can reorder rounds.';
-  end if;
-  select * into r from public.site_rounds where id = p_round;
-  if not found or not exists (select 1 from public.site_seasons s where s.key = r.season_key) then
-    raise exception 'That round isn''t in a season set up on the site.';
-  end if;
-  if now() >= r.opens_at then
-    raise exception 'Only a round that hasn''t opened can move.';
-  end if;
-  if p_earlier then
-    select * into o from public.site_rounds x where x.season_key = r.season_key and x.opens_at < r.opens_at
-     order by x.opens_at desc limit 1;
-  else
-    select * into o from public.site_rounds x where x.season_key = r.season_key and x.opens_at > r.opens_at
-     order by x.opens_at limit 1;
-  end if;
-  if not found or now() >= o.opens_at then
-    raise exception 'That round can''t move that way.';
-  end if;
-  perform public.site_log('Moved "' || r.name || '" ' || case when p_earlier then 'earlier' else 'later' end,
-                          r.season_key, p_round, auth.uid());
-  perform public.site_quiet();
-  update public.site_rounds set opens_at = o.opens_at, closes_at = o.closes_at, voting_closes_at = o.voting_closes_at
-   where id = r.id;
-  update public.site_rounds set opens_at = r.opens_at, closes_at = r.closes_at, voting_closes_at = r.voting_closes_at
-   where id = o.id;
-  perform public.site_season_reschedule(r.season_key);
-end;
-$$;
-
--- The rounds for the pages, as before, and now: whether the round's season
--- is paused and until when, the round's own days, and who's sitting it out.
-create or replace function public.site_rounds_list()
-returns jsonb language sql stable security definer set search_path = public as $$
-  select coalesce(jsonb_agg(x.row order by x.opens_at desc), '[]'::jsonb)
-    from (
-      select r.opens_at, jsonb_build_object(
-        'id', r.id, 'season_key', r.season_key,
-        'name', case when h.prompt then public.site_round_public_name(r.id) else r.name end,
-        'prompt', case when h.prompt then '' else r.prompt end,
-        'prompt_hidden', h.prompt, 'prompter_hidden', h.prompter,
-        'hide_prompt', r.hide_prompt, 'hide_prompter', r.hide_prompter,
-        'opens_at', r.opens_at, 'closes_at', r.closes_at, 'closed_at', r.closed_at, 'created_at', r.created_at,
-        'spotify_playlist', r.spotify_playlist, 'youtube_playlist', r.youtube_playlist,
-        'votes_on_site', r.votes_on_site, 'voting_closes_at', r.voting_closes_at, 'voting_closed_at', r.voting_closed_at,
-        'point_budget', r.point_budget, 'max_per_track', r.max_per_track, 'nonvoters_keep_points', r.nonvoters_keep_points,
-        'songs_per_round', r.songs_per_round, 'downvotes', r.downvotes, 'max_down_per_track', r.max_down_per_track,
-        'services', r.services, 'repeat_rule', r.repeat_rule,
-        'submit_days', r.submit_days, 'vote_days', r.vote_days,
-        'paused', public.site_season_paused(r.season_key),
-        'paused_until', (select p.resume_at from public.site_season_pauses p
-                          where p.season_key = r.season_key and p.ended_at is null),
-        'site_round_sitouts', coalesce((
-          select jsonb_agg(jsonb_build_object('competitor_id', o.competitor_id, 'status', o.status) order by o.competitor_id)
-            from public.site_round_sitouts o where o.round_id = r.id), '[]'::jsonb),
-        'site_round_prompters', case when h.prompter then '[]'::jsonb else coalesce((
-          select jsonb_agg(jsonb_build_object('competitor_id', p.competitor_id) order by p.competitor_id)
-            from public.site_round_prompters p where p.round_id = r.id), '[]'::jsonb) end,
-        'site_round_roles', coalesce((
-          select jsonb_agg(jsonb_build_object('competitor_id', o.competitor_id, 'role', o.role) order by o.competitor_id)
-            from public.site_round_roles o where o.round_id = r.id), '[]'::jsonb)) as row
-        from (select * from public.site_rounds order by opens_at desc limit 100) r
-        cross join lateral (select public.site_hides_from(r.id, auth.uid(), 'prompt') as prompt,
-                                   public.site_hides_from(r.id, auth.uid(), 'prompter') as prompter) h
-       where public.is_member()) x;
-$$;
 
 -- ---------------------------------------------------------------- who can call what
 
@@ -7556,58 +5617,6 @@ grant execute on function public.my_messages() to authenticated;
 -- round's own rules): a round starts from its season's settings, and what a
 -- commissioner sets differently stays its own when the season's change.
 
--- A season's change, as before, reaching only the rounds that still match
--- what the season was. A round's most on one song is held to its points,
--- and its most downvotes on one song to its downvotes.
-create or replace function public.update_site_season(p_key text, p jsonb)
-returns void language plpgsql security definer set search_path = public as $$
-declare
-  o public.site_seasons%rowtype;
-  s public.site_seasons%rowtype;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can change a season.';
-  end if;
-  select * into o from public.site_seasons where key = p_key for update;
-  update public.site_seasons set
-    name = btrim(coalesce(p->>'name', name)),
-    description = btrim(coalesce(p->>'description', description)),
-    point_budget = coalesce((p->>'point_budget')::smallint, point_budget),
-    max_per_track = coalesce((p->>'max_per_track')::smallint, max_per_track),
-    nonvoters_keep_points = coalesce((p->>'nonvoters_keep_points')::boolean, nonvoters_keep_points),
-    timing = coalesce(p->>'timing', timing),
-    submit_days = coalesce((p->>'submit_days')::smallint, submit_days),
-    vote_days = coalesce((p->>'vote_days')::smallint, vote_days),
-    songs_per_round = coalesce((p->>'songs_per_round')::smallint, songs_per_round),
-    downvotes = coalesce((p->>'downvotes')::smallint, downvotes),
-    max_down_per_track = coalesce((p->>'max_down_per_track')::smallint, max_down_per_track),
-    services = coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), services),
-    repeat_rule = coalesce(p->>'repeat_rule', repeat_rule)
-   where key = p_key
-  returning * into s;
-  if not found then
-    raise exception 'That season doesn''t exist.';
-  end if;
-  update public.site_rounds r set
-    point_budget = n.budget,
-    max_per_track = least(case when r.max_per_track = o.max_per_track then s.max_per_track else r.max_per_track end, n.budget),
-    nonvoters_keep_points = case when r.nonvoters_keep_points = o.nonvoters_keep_points
-                                 then s.nonvoters_keep_points else r.nonvoters_keep_points end,
-    downvotes = n.down,
-    max_down_per_track = least(case when r.max_down_per_track = o.max_down_per_track
-                                    then s.max_down_per_track else r.max_down_per_track end, n.down),
-    services = case when r.services @> o.services and r.services <@ o.services then s.services else r.services end,
-    repeat_rule = case when r.repeat_rule = o.repeat_rule then s.repeat_rule else r.repeat_rule end
-    from (select x.id,
-                 case when x.point_budget = o.point_budget then s.point_budget else x.point_budget end as budget,
-                 case when x.downvotes = o.downvotes then s.downvotes else x.downvotes end as down
-            from public.site_rounds x where x.season_key = p_key) n
-   where n.id = r.id and r.season_key = p_key and r.closed_at is null and now() < r.closes_at;
-  update public.site_rounds set songs_per_round = s.songs_per_round
-   where season_key = p_key and now() < opens_at and songs_per_round = o.songs_per_round;
-  perform public.site_season_reschedule(p_key);
-end;
-$$;
 
 -- Adds a round at the end of a season, as before, now with any rules of
 -- its own (p_rules: the same keys as a season's, and its days; whatever's
@@ -7664,118 +5673,6 @@ begin
 end;
 $$;
 
--- Sets up a season, as before, and now each round may carry its own rules
--- and days ("rules", the same keys as add_site_season_round's). The rounds
--- are laid out with their own days, as site_season_reschedule lays them out.
-create or replace function public.create_site_season(p jsonb)
-returns text language plpgsql security definer set search_path = public as $$
-declare
-  k text := p->>'key';
-  s public.site_seasons%rowtype;
-  first_close timestamptz;
-  item jsonb;
-  own jsonb;
-  opens timestamptz;
-  closes timestamptz;
-  prev_vote timestamptz;
-  sd smallint;
-  vd smallint;
-  budget smallint;
-  down smallint;
-  rid uuid;
-  n int := 0;
-begin
-  if not public.is_commissioner() then
-    raise exception 'Only the admin or a commissioner can set up a season.';
-  end if;
-  if k is null or k !~ '^season[0-9]+$' or substring(k from 7)::int < 4 then
-    raise exception 'A season set up on the site is Season 4 or later.';
-  end if;
-  if exists (select 1 from public.site_seasons x where x.key = k)
-     or exists (select 1 from public.site_rounds x where x.season_key = k) then
-    raise exception 'That season already exists.';
-  end if;
-  if jsonb_typeof(p->'rounds') is distinct from 'array' or jsonb_array_length(p->'rounds') not between 1 and 40 then
-    raise exception 'A season needs between 1 and 40 rounds.';
-  end if;
-  if jsonb_typeof(p->'players') is distinct from 'array'
-     or exists (select 1 from jsonb_array_elements(p->'players') e
-                 where not (jsonb_typeof(e) = 'string'
-                            or (jsonb_typeof(e) = 'object' and coalesce(e->>'id', '') <> ''
-                                and coalesce(e->>'role', 'dj') in ('dj', 'spectator')))) then
-    raise exception 'The players don''t add up. Reload the page and try again.';
-  end if;
-  if (select count(distinct coalesce(e->>'id', e #>> '{}')) from jsonb_array_elements(p->'players') e
-       where jsonb_typeof(e) = 'string' or coalesce(e->>'role', 'dj') = 'dj') < 2 then
-    raise exception 'A season needs at least 2 DJs.';
-  end if;
-  if btrim(coalesce(p->>'name', '')) = '' then
-    raise exception 'Give the season a name.';
-  end if;
-  if exists (select 1 from jsonb_array_elements(p->'rounds') e where btrim(coalesce(e->>'name', '')) = '') then
-    raise exception 'Every round needs a name.';
-  end if;
-  if exists (select 1 from jsonb_array_elements(p->'rounds') e
-              where (e->'rules'->>'submit_days')::smallint not between 1 and 14
-                 or (e->'rules'->>'vote_days')::smallint not between 1 and 14) then
-    raise exception 'A round takes 1 to 14 days to submit and 1 to 14 to vote.';
-  end if;
-  first_close := (p->>'first_playlist_at')::timestamptz;
-  if first_close is null or first_close <= now() then
-    raise exception 'The first playlist has to be in the future.';
-  end if;
-
-  insert into public.site_seasons (key, name, description, point_budget, max_per_track, nonvoters_keep_points,
-                                   timing, submit_days, vote_days, songs_per_round, downvotes, max_down_per_track,
-                                   services, repeat_rule)
-  values (k, btrim(coalesce(p->>'name', '')), btrim(coalesce(p->>'description', '')),
-          coalesce((p->>'point_budget')::smallint, 19), coalesce((p->>'max_per_track')::smallint, 5),
-          coalesce((p->>'nonvoters_keep_points')::boolean, false), coalesce(p->>'timing', 'steady'),
-          coalesce((p->>'submit_days')::smallint, 2), coalesce((p->>'vote_days')::smallint, 5),
-          coalesce((p->>'songs_per_round')::smallint, 1), coalesce((p->>'downvotes')::smallint, 0),
-          coalesce((p->>'max_down_per_track')::smallint, 0),
-          coalesce((select array_agg(x) from jsonb_array_elements_text(p->'services') x), '{spotify,youtube,soundcloud}'),
-          coalesce(p->>'repeat_rule', 'warn'))
-  returning * into s;
-  insert into public.site_season_players (season_key, competitor_id, role)
-  select distinct on (x.id) k, x.id, x.role
-    from (select coalesce(e->>'id', e #>> '{}') as id,
-                 case when jsonb_typeof(e) = 'object' then coalesce(e->>'role', 'dj') else 'dj' end as role
-            from jsonb_array_elements(p->'players') e) x;
-
-  for item in select e from jsonb_array_elements(p->'rounds') e loop
-    n := n + 1;
-    own := coalesce(item->'rules', '{}'::jsonb);
-    sd := (own->>'submit_days')::smallint;
-    vd := (own->>'vote_days')::smallint;
-    if n = 1 then
-      closes := first_close;
-      opens := greatest(now(), public.site_add_days(closes, -coalesce(sd, s.submit_days)));
-    else
-      opens := prev_vote;
-      closes := public.site_add_days(opens, coalesce(sd, s.submit_days));
-    end if;
-    prev_vote := public.site_add_days(closes, coalesce(vd, s.vote_days));
-    budget := coalesce((own->>'point_budget')::smallint, s.point_budget);
-    down := coalesce((own->>'downvotes')::smallint, s.downvotes);
-    insert into public.site_rounds (season_key, name, prompt, opens_at, closes_at, votes_on_site, voting_closes_at,
-                                    point_budget, max_per_track, nonvoters_keep_points,
-                                    songs_per_round, downvotes, max_down_per_track, services, repeat_rule,
-                                    hide_prompt, hide_prompter, submit_days, vote_days)
-    values (k, btrim(coalesce(item->>'name', '')), btrim(coalesce(item->>'prompt', '')), opens, closes, true, prev_vote,
-            budget, least(coalesce((own->>'max_per_track')::smallint, s.max_per_track), budget),
-            coalesce((own->>'nonvoters_keep_points')::boolean, s.nonvoters_keep_points),
-            coalesce((own->>'songs_per_round')::smallint, s.songs_per_round), down,
-            least(coalesce((own->>'max_down_per_track')::smallint, s.max_down_per_track), down),
-            coalesce((select array_agg(x) from jsonb_array_elements_text(own->'services') x), s.services),
-            coalesce(own->>'repeat_rule', s.repeat_rule),
-            coalesce((item->>'hide_prompt')::boolean, false), coalesce((item->>'hide_prompter')::boolean, false), sd, vd)
-    returning id into rid;
-    perform public.site_round_people_apply(rid, item->'roles', item->'prompters');
-  end loop;
-  return k;
-end;
-$$;
 
 revoke all on function public.add_site_season_round(text, text, text, jsonb) from public, anon;
 grant execute on function public.add_site_season_round(text, text, text, jsonb) to authenticated;
