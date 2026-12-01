@@ -7,7 +7,6 @@ encryption itself (the block between index.ts's webpush markers, taken out
 as it stands) was run in a browser on 2026-10-25 against
 RFC 8291's worked example (Section 5, Appendix A) and matched byte for byte,
 with a fresh message decrypting back and the VAPID signature verifying."""
-import json
 import re
 import unittest
 

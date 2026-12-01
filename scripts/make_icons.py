@@ -61,7 +61,7 @@ def _groove_end(r, deg):
 
 def svg():
     """The icon as SVG, single-quoted so it can sit in an HTML attribute."""
-    parts = [f"<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>",
+    parts = ["<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'>",
              f"<rect width='100' height='100' rx='{TILE_RADIUS}' fill='{PURPLE}'/>",
              f"<circle cx='{CENTRE}' cy='{CENTRE}' r='{RECORD_R}' fill='{INK}'/>"]
     for r, start, end, width in GROOVES:

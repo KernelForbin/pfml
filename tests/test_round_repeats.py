@@ -10,7 +10,7 @@ import re
 import unittest
 
 from support import ROOT
-from test_submissions import block, function, read, schema
+from test_submissions import function, read, schema
 
 SITE = ROOT / "site"
 MIGRATION = ROOT / "supabase" / "migrations" / "2026-10-23_round_repeats.sql"

@@ -6,7 +6,6 @@ Offline: Spotify is a fake here, and the season is made up and built in a
 sandbox. The real API's shapes were measured 2026-11-02 (README, The
 league's playlists); the first real run, the same day, was the check."""
 import contextlib
-import io
 import json
 import unittest
 

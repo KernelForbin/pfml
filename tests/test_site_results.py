@@ -5,7 +5,6 @@ CSVs, and the pages linking a YouTube or SoundCloud pick to where it was
 submitted. Offline and made up: the players, rounds and tracks here are
 invented."""
 import json
-import re
 import unittest
 from unittest import mock
 

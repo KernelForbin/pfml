@@ -55,8 +55,6 @@ import supa  # noqa: E402
 ROOT = Path(__file__).resolve().parent.parent
 OVERRIDES = ROOT / "data" / "playlist_overrides.json"
 
-SPOTIFY_ID = re.compile(r"^[A-Za-z0-9]{22}$")
-YOUTUBE_ID = re.compile(r"^[A-Za-z0-9_-]{11}$")
 
 
 class ApiError(Exception):
