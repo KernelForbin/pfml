@@ -273,12 +273,18 @@ in `supabase/migrations/` as well, which the user runs in the SQL Editor:
 Claude can't run SQL on the live database. (The secret key in `.env`
 reaches it only through the scripts and the live tests, over the API.)
 
-1. Write the migration, the same change in `schema.sql`, and the
-   rehearsal in `supabase/checks/` (it plays the feature as real roles
-   and always ends in an error, which rolls everything back).
-2. Run them on the local Postgres first (a throwaway `pgserver` outside
-   the repo). Break the SQL on purpose there and confirm the rehearsal
-   catches each break.
+1. Make the change in `schema.sql`, where the thing stands: each function
+   is written there once, with the body it has now. Write the migration
+   that brings the live database to the same place, and the rehearsal in
+   `supabase/checks/` (it plays the feature as real roles and always ends
+   in an error, which rolls everything back). Never edit a migration that
+   has run.
+2. Run `scripts/sql_checks.py` on the local Postgres (a throwaway
+   `pgserver` outside the repo; the helper beside it sets `PFML_PG` and
+   `PSQL`). It loads the schema as a new project would, checks every
+   function body and runs every rehearsal. Run the migration there too, on
+   a database made from the schema as it was. Break the SQL on purpose and
+   confirm the rehearsal catches each break.
 3. Hand the migration to the user to run, then the rehearsal. Code that
    depends on it waits to ship until they confirm it's run.
 4. Rerun the feature's live test afterwards.
@@ -330,11 +336,11 @@ is a guide, and the rule is the rule.
 | `test_live_santa.py` | the Secret Santa functions or the `santa` Edge Function | `2026-11-28_secret_santa_rehearsal.sql` |
 | `test_live_commissioner.py`, `test_live_seasons.py`, `test_live_extras.py`, `test_live_note_toggle.py`, `test_live_delete_round.py` | the functions each is named for | the rehearsal of the same name |
 
-Found 2026-11-30: `2026-10-25_site_voting_rehearsal.sql` and
-`test_live_voting.py` still expect the rules from before downvotes and
-Spectators, so repair them before trusting either. The rehearsals dated
-2026-10-25 to 2026-10-27 were written for the schema of their day and
-fail on today's on the local Postgres.
+Found 2026-11-30: six rehearsals can't pass on today's schema; they are
+listed with why in `STALE` in `scripts/sql_checks.py`. Among them,
+`2026-10-25_site_voting_rehearsal.sql` (and with it `test_live_voting.py`)
+still expects the rules from before downvotes and Spectators, so repair
+it before trusting either.
 
 ## After a deploy
 

@@ -96,6 +96,10 @@ and recreated). Nothing stops it recurring, so every time:
   live database: a change to a table it already has needs a migration in
   `supabase/migrations/`, which the user runs in the SQL Editor, after it
   and its rehearsal have passed on the local Postgres.
+- **`schema.sql` is the definition; a migration is history.** Each function
+  is written once in `schema.sql`: change it where it stands, never add a
+  second copy. A migration that has run is never edited, and no test reads
+  one.
 - **Order:** code that depends on a migration or an Edge Function is
   pushed only after the user confirms it has run or is deployed. The daily
   security check probes every function in `schema.sql` and every Edge
@@ -284,9 +288,11 @@ Anything reported as "done and verified" has to be both.
 - **Live tests** skip unless asked for (`PFML_LIVE=1`). Run every
   `test_live_*` whose functions you touched, and its rehearsal on the
   local Postgres: one sat stale for a whole stage when this was skipped.
-- **The suite doesn't run the browser JavaScript, the SQL or the Edge
-  Functions.** It reads them as text. Check pages in a real browser at
-  phone (375px) and desktop widths, light and dark, and measure what's on
+- **The suite reads the browser JavaScript, the SQL and the Edge Functions
+  as text; it runs none of them.** The SQL runs in `scripts/sql_checks.py`
+  (README, SQL checks): run it on the local Postgres after any change to
+  `schema.sql` or a rehearsal. Check pages in a real browser at phone
+  (375px) and desktop widths, light and dark, and measure what's on
   screen, not what the code set (RUNBOOKS.md, Checking pages in a
   browser).
 - **Before calling it done:** rerun the full suite. After a deploy, compare

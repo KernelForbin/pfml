@@ -198,6 +198,63 @@ runs the round-repeat rules on the real database. The browser
 JavaScript isn't covered by the suite (there's no Node here); it's checked
 in a real browser, see RUNBOOKS.md, Checking pages in a browser.
 
+### SQL checks
+
+The suite above reads SQL as text. `scripts/sql_checks.py` runs it, on a
+throwaway Postgres and never on the live database (it refuses any host but
+this machine):
+
+```bash
+PFML_PG=postgresql://postgres:postgres@localhost:5432/postgres python scripts/sql_checks.py
+```
+
+It makes a fresh database, loads `supabase/local/supabase_stand_ins.sql`
+(the roles, `auth.uid()`, storage, cron and vault that Supabase provides)
+and `supabase/schema.sql` as a new project would, recreates every function
+from its stored text with `check_function_bodies` on, seeds six made-up
+members (`supabase/local/seed.sql`), and runs every rehearsal in
+`supabase/checks/`. A rehearsal plays a feature as real roles and ends in
+an error on purpose, which undoes it: "Rehearsal passed: N checks held."
+is a pass. It needs `psql` (on `PATH`, or at `PSQL`), and nothing else.
+
+The **SQL and script checks** workflow runs it on every push, on the
+Postgres the Actions runner ships with, and parses every page script with
+`node --check`. It is its own workflow, so it doesn't gate the deploy: the
+suite still does that alone.
+
+**`schema.sql` is the definition; a migration is history** (2026-11-30).
+The schema had become a replay of the migrations: 175 functions with 224
+definitions, the superseded ones still in place, 2,103 lines of them. The
+cause was about 25 tests asserting that each migration's text appears in
+the schema, which had also forced migrations that had already run to be
+rewritten. Now:
+
+- Each function is written once in `schema.sql`, where it first stood,
+  with the body it has now. To change one, change it there, and write a
+  migration for the live database.
+- A migration that has run is never edited, and no test reads one.
+- The tests read function bodies, grants and tables from `schema.sql`,
+  through one extractor (`support.sql_function`) that refuses to guess.
+- Because a final body can name a table made further down, the file sets
+  `check_function_bodies = off` while it loads (as `pg_dump` does), and
+  the bodies are checked together afterwards, as above.
+
+Measured on the local Postgres when the schema was cut down: `pg_dump
+--schema-only` of a database made from the old file and of one made from
+the new file were byte-for-byte the same (9,767 lines), all 176 functions
+stood up with the check on, and all 21 rehearsals ended the same on both.
+
+**Six rehearsals are out of date** and listed, with why, in `STALE` in the
+script: they were written for the rules of their day (before downvotes,
+Spectators and seasons) or need data the seed doesn't make. They are
+reported, not failed; one that starts passing while still listed fails
+the run, so the list can't outlive its reasons. Repairing them is the
+review's voting-path chunk.
+
+**Not covered:** the Edge Functions (TypeScript, no Deno here or in the
+workflow), and what a page script does once it runs: `node --check` only
+parses it.
+
 ### Not yet seen for real
 
 What tests, rehearsals and stand-in browsers couldn't show, as each

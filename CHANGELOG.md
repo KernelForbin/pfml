@@ -1,5 +1,42 @@
 # Changelog
 
+## 2026-11-30 (follow-up 12): the schema is a definition again, and SQL runs in a check
+
+- **Asked:** the review's largest chunk. Nothing a member sees changes,
+  and nothing changes on the live database: `schema.sql` is only ever run
+  on a new project.
+- **`schema.sql`, 7,798 lines to 5,695.** It had become a replay of the
+  migrations, with 49 superseded copies of 26 functions still in it. Each
+  function is written once now, with the body it has.
+- **Why it had grown:** about 25 tests asserted that each migration's text
+  appears in the schema. They are gone, with the other tests that read a
+  migration. A migration that has run is history and is never edited.
+- **A test that was checking dead code is fixed.** "A draft never reaches
+  the votes table" was being checked against the October version of the
+  function, not the live one. One extractor now reads the schema and
+  refuses to guess between two definitions.
+- **SQL is run, not just read:** `scripts/sql_checks.py` loads the schema
+  into a throwaway Postgres, checks every function body and runs all 21
+  rehearsals. A new workflow runs it on every push and parses every page
+  script. It does not gate the deploy.
+- **Six rehearsals are out of date,** which nobody could see before: they
+  expect the rules from before downvotes, Spectators and seasons. They are
+  listed with reasons and reported, not failed.
+- **Verified,** on the local Postgres: a database built from the old
+  schema and one built from the new are byte-for-byte the same by
+  `pg_dump` (9,767 lines); all 176 functions stand up against the finished
+  database; every rehearsal ends the same on both. The daily security
+  check reads the same 163 functions and the same tables from the new
+  file. 15 deliberate breaks, in a scratch clone, were each caught: 11 by
+  the suite and 4 that only a database can see (a function naming a
+  missing table, a lounge function without its member check, a wipe that
+  keeps notes, a syntax error) by the runner. The suite passes (1,176).
+- **Not verified:** the new workflow has not run on GitHub yet; its first
+  run is on the push. **Not done:** repairing the six rehearsals; removing
+  three database functions nothing calls and stating the first tables'
+  grants (both need a migration); the Edge Functions still run nowhere
+  but live.
+
 ## 2026-11-30 (follow-up 11): dead code and copies, out of the pages
 
 - **Asked:** the review's dead-code chunk. Five commits, each its own
