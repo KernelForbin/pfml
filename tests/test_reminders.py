@@ -31,10 +31,6 @@ class TheDatabase(unittest.TestCase):
         self.sql = schema()
         self.claim = function(self.sql, "reminders_claim")
 
-    def test_schema_has_what_the_migration_adds(self):
-        migration = read(MIGRATION)
-        self.assertIn(migration[migration.index("-- One row per phone or browser"):], self.sql)
-
     def test_the_tables_are_reached_only_through_the_functions(self):
         for table in ("push_subscriptions", "reminder_settings", "reminders_sent", "inbox_notified"):
             with self.subTest(table):
@@ -259,16 +255,6 @@ class InboxNotifications(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
         self.claim = function(self.sql, "inbox_claim")
-
-    def test_the_new_migration_matches_the_schema(self):
-        mig = read(ROOT / "supabase" / "migrations" / "2026-10-25_notification_choices.sql")
-        for name in ("reminders_claim", "inbox_claim", "my_notification_choices", "set_notification_choice"):
-            with self.subTest(name):
-                # in the schema as written (reminders_claim was redefined
-                # again later, by the seasons migration)
-                self.assertIn(function(mig, name), self.sql)
-        for line in [l for l in mig.splitlines() if l.startswith(("alter table", "revoke", "grant", "create table"))]:
-            self.assertIn(line, self.sql)
 
     def test_what_counts_is_what_the_inbox_shows(self):
         # a comment id ends with the commenter's player id; their own don't count

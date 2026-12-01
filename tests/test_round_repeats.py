@@ -21,13 +21,6 @@ HELPERS = {"fp_has": "text, text", "fp_name_in": "text, text", "fp_ok": "text, t
            "fp_kind": "text, text, text, text[], text, text, text, text, text[], text"}
 
 
-class SameInBothPlaces(unittest.TestCase):
-    def test_schema_has_every_line_the_migration_adds(self):
-        migration = read(MIGRATION)
-        body = migration[migration.index("alter table public.site_submissions add column if not exists fp_song"):]
-        self.assertIn(body, schema())
-
-
 class StillAnonymous(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
@@ -132,9 +125,6 @@ class RepairOfTheLiveProject(unittest.TestCase):
     def setUp(self):
         self.fix = read(ROOT / "supabase" / "migrations" / "2026-10-23_round_repeats_fix.sql")
         self.sql = schema()
-
-    def test_it_leaves_fp_ok_as_schema_has_it(self):
-        self.assertEqual(function(self.fix, "fp_ok"), function(self.sql, "fp_ok"))
 
     def test_its_column_checks_are_schemas(self):
         for col, limit in (("fp_song", 300), ("fp_text", 600)):

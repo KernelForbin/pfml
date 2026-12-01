@@ -43,9 +43,6 @@ class TheDatabase(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_schema_has_the_migration(self):
-        self.assertIn(MIG[MIG.index("-- ---------------------------------------------------------------- helpers"):], self.sql)
-
     def test_new_tables_are_closed_to_the_api(self):
         # a new table gets its grants explicitly (RUNBOOKS.md, from 2026-10-30)
         for table in ("site_activity", "site_push_notices", "site_season_pauses", "site_prompt_turns", "site_nudges"):

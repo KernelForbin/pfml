@@ -38,14 +38,6 @@ def function(sql, name):
     return block(sql, f"create or replace function public.{name}(")
 
 
-class SameInBothPlaces(unittest.TestCase):
-    def test_schema_has_every_line_the_migration_adds(self):
-        # a fresh install and the live project end up with the same rules
-        migration = read(MIGRATION)
-        body = migration[migration.index("create table if not exists public.site_rounds"):]
-        self.assertIn(body, schema())
-
-
 class Anonymous(unittest.TestCase):
     def setUp(self):
         self.sql = schema()

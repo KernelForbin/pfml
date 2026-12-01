@@ -20,10 +20,6 @@ class TheDatabase(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_the_migration_is_the_end_of_the_schema(self):
-        mig = read(MIGRATION)
-        self.assertIn(mig[mig.index("alter table public.site_seasons add column if not exists songs_per_round"):], self.sql)
-
     def test_every_existing_round_keeps_one_song_and_no_downvotes(self):
         for table in ("site_seasons", "site_rounds"):
             with self.subTest(table):

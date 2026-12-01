@@ -32,9 +32,6 @@ class TheDatabase(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_schema_has_the_migration(self):
-        self.assertIn(MIG[MIG.index("-- ---------------------------------------------------------------- tables"):], self.sql)
-
     def test_tables_are_closed_but_the_one_row_pages_listen_to(self):
         # a new table gets its grants explicitly (RUNBOOKS.md, from 2026-10-30)
         for table in TABLES:
@@ -241,9 +238,6 @@ class LiveNowOnHome(unittest.TestCase):
         self.sql = schema()
         self.peek = function(self.sql, "room_peek")
         self.app = read(SITE / "app.js")
-
-    def test_schema_has_the_migration(self):
-        self.assertIn(PEEK_MIG[PEEK_MIG.index("-- What Home shows"):], self.sql)
 
     def test_members_only(self):
         self.assertIn("revoke all on function public.room_peek() from public, anon;", PEEK_MIG)

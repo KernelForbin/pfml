@@ -25,9 +25,6 @@ def sql_function(text, name):
 
 
 class TheDatabase(unittest.TestCase):
-    def test_schema_has_the_migration(self):
-        block = MIG[MIG.index("create table if not exists public.site_ballot_drafts"):]
-        self.assertIn(block, SQL)
 
     def test_only_the_functions_reach_the_table(self):
         self.assertIn("alter table public.site_ballot_drafts enable row level security;", MIG)

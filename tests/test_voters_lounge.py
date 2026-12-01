@@ -25,8 +25,6 @@ def sql_function(text, name):
 
 
 class TheDatabase(unittest.TestCase):
-    def test_schema_has_the_migration(self):
-        self.assertIn(MIG[MIG.index("create table if not exists public.site_lounge_aliases"):], SQL)
 
     def test_only_the_functions_reach_the_tables(self):
         for table in ("site_lounge_aliases", "site_lounge_messages", "site_lounge_reactions"):

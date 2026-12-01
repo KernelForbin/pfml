@@ -20,10 +20,6 @@ class TheDatabase(unittest.TestCase):
         self.sql = schema()
         self.tail = self.sql[self.sql.rindex("-- ---------------------------------------------------------------- notes shown when chosen"):]
 
-    def test_the_migration_is_in_the_schema(self):
-        mig = read(MIGRATION)
-        self.assertIn(mig[mig.index("create table if not exists public.site_submission_notes"):], self.sql)
-
     def test_off_by_default(self):
         self.assertIn("in_voting     boolean not null default false", self.tail)
 

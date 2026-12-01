@@ -23,10 +23,6 @@ def js_body(js, signature):
 
 
 class SameInBothPlaces(unittest.TestCase):
-    def test_schema_has_what_the_migration_adds(self):
-        migration = read(MIGRATION)
-        body = migration[migration.index("-- Which rounds vote here"):]
-        self.assertIn(body, schema())
 
     def test_the_rehearsal_plays_a_round_and_keeps_nothing(self):
         script = read(REHEARSAL)

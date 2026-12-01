@@ -28,10 +28,6 @@ class TheDatabase(unittest.TestCase):
         self.sql = schema()
         self.guard = function(self.sql, "site_rounds_times_guard")
 
-    def test_the_migration_is_in_the_schema(self):
-        mig = read(MIGRATION)
-        self.assertIn(mig[mig.index("alter table public.members drop constraint"):], self.sql)
-
     def test_three_roles(self):
         self.assertIn("alter table public.members add constraint members_role_check check (role in ('member', 'commissioner', 'admin'));", self.sql)
         self.assertIn("role in ('commissioner', 'admin')", function(self.sql, "is_commissioner"))

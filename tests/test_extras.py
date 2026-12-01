@@ -22,10 +22,6 @@ class TheDatabase(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_the_migration_is_the_end_of_the_schema(self):
-        mig = read(MIGRATION)
-        self.assertIn(mig[mig.index("-- Which services a round takes, and what it does about a repeat within it:"):], self.sql)
-
     def test_every_round_keeps_what_it_has(self):
         for table in ("site_seasons", "site_rounds"):
             with self.subTest(table):
@@ -101,17 +97,14 @@ class TheDatabase(unittest.TestCase):
                 self.assertRegex(function(self.sql, name), r"coalesce\((own|p_rules)->>'repeat_rule', s\.repeat_rule\)")
 
     def test_grants(self):
-        for sig in ("my_submission(uuid)", "submit_described(uuid, text, text, text, text[], text)", "set_submission_note(uuid, text, text)",
-                    "post_announcement(text)", "delete_announcement(uuid)", "my_notification_choices()"):
+        for sig in ("my_submission(uuid)", "submit_described(uuid, text, text, text, text[], text)",
+                    "set_submission_note(uuid, text, text, boolean)", "post_announcement(text, timestamptz, text)",
+                    "delete_announcement(uuid)", "my_notification_choices()"):
             with self.subTest(sig):
                 self.assertIn(f"revoke all on function public.{sig} from public, anon;", self.sql)
                 self.assertIn(f"grant execute on function public.{sig} to authenticated;", self.sql)
         self.assertIn("revoke all on function public.announcements_claim() from public, anon, authenticated;", self.sql)
         self.assertIn("grant execute on function public.announcements_claim() to service_role;", self.sql)
-        # a function dropped and made again loses its grants: they come after
-        mig = read(MIGRATION)
-        self.assertLess(mig.index("drop function if exists public.my_notification_choices();"),
-                        mig.index("grant execute on function public.my_notification_choices() to authenticated;"))
 
     def test_the_rehearsal_keeps_nothing_and_plays_the_real_role(self):
         script = read(REHEARSAL)

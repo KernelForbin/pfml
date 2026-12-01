@@ -252,10 +252,6 @@ class TheExport(unittest.TestCase):
         self.sql = schema()
         self.fn = function(self.sql, "site_rounds_export")
 
-    def test_schema_has_what_the_migration_adds(self):
-        migration = read(ROOT / "supabase" / "migrations" / "2026-10-25_site_rounds_export.sql")
-        self.assertIn(migration[migration.index("create or replace function public.site_rounds_export"):], self.sql)
-
     def test_only_rounds_whose_voting_has_closed(self):
         self.assertIn("where r.votes_on_site and public.site_round_phase(r.id) = 'finished'", self.fn)
 

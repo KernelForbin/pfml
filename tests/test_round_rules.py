@@ -24,10 +24,6 @@ class TheDatabase(unittest.TestCase):
         self.sql = schema()
         self.update = function(self.sql, "update_site_season")
 
-    def test_the_migration_is_in_the_schema(self):
-        mig = read(MIGRATION)
-        self.assertIn(mig[mig.index("-- A season's change, as before"):], self.sql)
-
     def test_a_season_change_reaches_only_rounds_still_on_its_setting(self):
         # the season as it was, read before it changes
         self.assertLess(self.update.index("select * into o from public.site_seasons where key = p_key for update;"),

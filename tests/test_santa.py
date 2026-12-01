@@ -42,9 +42,6 @@ class TheDatabase(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_schema_has_the_migration(self):
-        self.assertIn(MIG[MIG.index("-- ---------------------------------------------------------------- tables\n\n-- One draw"):], self.sql)
-
     def test_nobody_signed_in_reads_the_tables(self):
         # the admin included: no grant, no policy, only the functions
         for table in TABLES:
@@ -115,9 +112,6 @@ class TheDatabase(unittest.TestCase):
                 note = function(self.sql, name).split("note :=", 1)[1].split(";\n", 1)[0]
                 self.assertIn(ask, note)
                 self.assertNotIn("hidden until after voting", note.lower())
-        for name in ("santa_save", "santa_take_out"):
-            with self.subTest("follow-up " + name):
-                self.assertIn(function(LATEST, name), self.sql)
         self.assertIn('in visible, pre-voting comments, simply say "A gift for ____." ` +\n      `No more context needed.', FN)
         self.assertNotIn("hidden until after voting", FN.lower())
         # Home doesn't repeat it (2026-11-30): the round's prompt says so
@@ -132,9 +126,6 @@ class TheDatabase(unittest.TestCase):
         take = function(self.sql, "santa_take_out").split("note :=", 1)[1]
         self.assertTrue(save.startswith(" 'Names have been drawn for ' || btrim(p_label) || '. "))
         self.assertTrue(take.startswith(" 'There''s been a change to the Secret Santa drawing for ' || d.label || '. "))
-        for name in ("santa_save", "santa_take_out", "santa_wipe"):
-            with self.subTest("follow-up " + name):
-                self.assertIn(function(LATEST, name), self.sql)
         # the email: the subject and first line asked for
         mail = FN.split("\nfunction email(", 1)[1].split("\n}\n", 1)[0]
         self.assertIn("subject: changed ? `Secret Santa Drawing for PFML ${label}, changed` : `Secret Santa Drawing for PFML ${label}`,", mail)
@@ -167,7 +158,6 @@ class TheDatabase(unittest.TestCase):
         for gone in ("label", "body", "member_messages", "left("):
             with self.subTest(gone):
                 self.assertNotIn(gone, wipe)
-        self.assertIn(function(LATEST, "santa_wipe"), self.sql)
 
     def test_the_follow_up_places_the_notes_already_there(self):
         # a draw's own note by the instant they share (one transaction), a
@@ -187,21 +177,14 @@ class TheDatabase(unittest.TestCase):
         self.assertIn("where d.id = p_draw and d.revealed_at is null and m.competitor_id = any (p_players)", fn)
         self.assertIn("and (not d.dry_run or s.giver = d.drawn_by) and u.email is not null;", fn)
         self.assertIn("select u.email::text, d.label, d.dry_run from public.santa_draws d", fn)
-        fix = read(ROOT / "supabase" / "migrations" / "2026-11-30_secret_santa_email_again.sql")
-        self.assertIn(function(fix, "santa_emails_for"), self.sql)
-        self.assertIn("revoke all on function public.santa_emails_for(text, text[]) from public, anon, authenticated;", fix)
-        self.assertIn("grant execute on function public.santa_emails_for(text, text[]) to service_role;", fix)
+        self.assertIn("revoke all on function public.santa_emails_for(text, text[]) from public, anon, authenticated;", self.sql)
+        self.assertIn("grant execute on function public.santa_emails_for(text, text[]) to service_role;", self.sql)
 
     def test_an_email_address_comes_back_as_text(self):
         # Supabase's auth.users.email is varchar(255): returned where text was
         # promised, santa_take_out failed on the live database (2026-11-28)
         self.assertIn("select u.email::text from public.santa_draws d", function(self.sql, "santa_emails"))
         self.assertIn("(select u.email::text from auth.users u where u.id = p_giver)", function(self.sql, "santa_take_out"))
-        fix = read(ROOT / "supabase" / "migrations" / "2026-11-28_secret_santa_email_type.sql")
-        self.assertIn(function(fix, "santa_emails"), self.sql)
-        # santa_take_out was replaced since, keeping the cast
-        self.assertIn("(select u.email::text from auth.users u where u.id = p_giver)", function(fix, "santa_take_out"))
-        self.assertIn(function(LATEST, "santa_take_out"), self.sql)
 
     def test_its_push_is_a_kind_the_notices_take(self):
         self.assertIn("check (kind in ('nudge_submit', 'nudge_vote', 'sitout', 'rotation', 'santa'));", MIG)

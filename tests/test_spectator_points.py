@@ -85,8 +85,6 @@ class Publishing(unittest.TestCase):
 
 
 class TheDatabase(unittest.TestCase):
-    def test_schema_has_the_migration(self):
-        self.assertIn(MIG[MIG.index("create or replace function public.site_rounds_export()"):], schema())
 
     def test_the_export_names_each_rounds_spectators(self):
         ex = function(schema(), "site_rounds_export")

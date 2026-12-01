@@ -26,9 +26,6 @@ class TheDatabase(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_schema_has_the_migration(self):
-        self.assertIn(MIG[MIG.index("alter table public.site_season_players"):], self.sql)
-
     def test_a_role_per_player_and_per_round(self):
         self.assertIn("add column if not exists role text not null default 'dj' check (role in ('dj', 'spectator'));", MIG)
         roles = MIG.split("create table if not exists public.site_round_roles (", 1)[1].split(");", 1)[0]

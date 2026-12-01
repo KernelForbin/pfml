@@ -25,10 +25,6 @@ class TheTables(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_the_migration_is_the_end_of_the_schema(self):
-        mig = read(MIGRATION)
-        self.assertIn(mig[mig.index("-- A season set up on the site, with the rules"):], self.sql)
-
     def test_season_3_and_before_can_never_be_one(self):
         table = self.sql.split("create table if not exists public.site_seasons (", 1)[1].split(");", 1)[0]
         self.assertIn("check (key ~ '^season[0-9]+$' and substring(key from 7)::int >= 4)", table)

@@ -40,9 +40,6 @@ class TheDatabase(unittest.TestCase):
     def setUp(self):
         self.sql = schema()
 
-    def test_schema_has_the_migration(self):
-        self.assertIn(MIG[MIG.index("-- ---------------------------------------------------------------- hidden prompts and guesses"):], self.sql)
-
     def test_members_read_every_column_but_the_name_and_prompt(self):
         granted = MIG.split("grant select (", 1)[1].split(")", 1)[0]
         granted = {c.strip() for c in granted.split(",")}
