@@ -3136,9 +3136,27 @@ reveals who had whom after voting. The user's calls that day:
   and its first line "Names have been drawn for Round 13."; the inbox note
   and push open the same way; Home's card is headed "Secret Santa Drawing
   · Round 13". After a take-out: "There's been a change to the Secret
-  Santa drawing for Round 13." `santa_wipe` finds a draw's inbox notes by
-  those openings (and the old one, for notes sent before), so a change to
-  how a note opens changes it too.
+  Santa drawing for Round 13."
+- **Throwing a draw away takes that draw's notes only** (2026-11-30).
+  `santa_wipe` used to find a draw's inbox notes by how they open, which
+  is by the draw's label, and two draws can share a label: a dry run named
+  "Round 13", thrown away after the real Round 13 draw, would have taken
+  the real draw's note out of every giver's inbox. (Never the pairs: those
+  always went by the draw's id, so nobody's giftee was at risk.) Found by
+  the review, before it happened; on the local Postgres, with the schema
+  as it was, it took 4 of the real draw's 4 notes. Now each note carries
+  its draw (`member_messages.draw_id`, deleted with the draw), and the
+  wipe deletes one draw by id and nothing by label. So how a note opens no
+  longer matters to it, and any new function that writes a Secret Santa
+  note has to set `draw_id` (a test counts the writes).
+  The migration places the notes that were already there, and deletes
+  none: a draw's own note by the instant it shares with its draw (both are
+  written in one transaction, so their timestamps match to the
+  microsecond, which tells two draws of one label apart); a later note,
+  from a take-out, only where a single draw could be its. A note it can't
+  place keeps no draw, and stays in its inbox whatever is thrown away. It
+  ends by showing three counts: draws, notes with their draw, notes left
+  alone.
 - **A dry run first** that tells only the admin, then thrown away, then the
   real draw.
 - **Revealed after voting**, by the admin.
@@ -3177,13 +3195,17 @@ for pasting into Supabase, never printed or written down. So:
   `santa_draws_list`, `santa_reveal`, `santa_wipe` and `my_messages`.
   Its push is a `site_push_notices` kind, `santa`, so `send-reminders`
   needed no change. Rehearsal:
-  `supabase/checks/2026-11-28_secret_santa_rehearsal.sql` (15 checks).
+  `supabase/checks/2026-11-28_secret_santa_rehearsal.sql` (16 checks; it
+  counts only its own `rehearsal-` draws, since the league's real ones are
+  there too and the members it plays give in them: as first written it
+  would have failed on the live database once a real draw existed).
   Follow-ups for the live database, each run after the first:
   `2026-11-28_secret_santa_email_type.sql` and
   `2026-11-28_secret_santa_gift_note.sql`, then
   `2026-11-30_secret_santa_gift_comment.sql`, then
   `2026-11-30_secret_santa_drawing_wording.sql`, then
-  `2026-11-30_secret_santa_email_again.sql`.
+  `2026-11-30_secret_santa_email_again.sql`, then
+  `2026-11-30_secret_santa_wipe_by_draw.sql`.
 - `supabase/functions/santa/index.ts`: `draw` (admin), `mine`, `reveal`,
   `takeout` (admin), `email` (admin, Email again, below). Members only (it asks `is_member()` with the
   caller's own sign-in), the admin's actions checked with `is_admin()`.
@@ -3293,6 +3315,16 @@ out before they exist):
 - **Not checked yet:** the real Edge Function (no Deno here: it runs for
   the first time when deployed, which is what the dry run is for), a real
   email arriving, a real push.
+- **Throwing a draw away, by its id (2026-11-30),** on the local Postgres:
+  the bug reproduced on the schema as it was; the migration run on a
+  database with a history like the live one's (two draws sharing a label,
+  take-outs, notes in the old wording, a note whose draw was gone) linked
+  20 of 22 notes and left the two it shouldn't guess, the same when run
+  twice; the rehearsal passes on that database and on a fresh one; 10
+  breaks of the functions and 6 of the migration's placing were each
+  caught, and 17 breaks of the text were each caught by
+  `tests/test_santa.py`. Not checked: the migration on the live database,
+  which only the user can run.
 - **Caught by the live rehearsal:** Supabase's `auth.users.email` is
   `varchar(255)`, and `santa_take_out` returned it where `text` was
   promised; the local harness had it as `text`, so passed. Fixed with a

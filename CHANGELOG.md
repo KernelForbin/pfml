@@ -1,5 +1,33 @@
 # Changelog
 
+## 2026-11-30 (follow-up 7): a thrown-away Secret Santa draw takes only its own notes
+
+- **Found by the review,** before it happened: Throw away deleted a draw's
+  inbox notes by the draw's label. A dry run named like the real draw
+  ("Round 13"), thrown away, would have removed the real draw's note from
+  every giver's inbox. Nobody's giftee was ever at risk: the pairs were
+  always deleted by the draw's own id.
+- **Reproduced** on the local Postgres with the schema as it was: after
+  throwing the dry run away, 0 of the real draw's 4 notes were left.
+- **The fix:** each note carries its draw, and goes when that draw does.
+  The wipe deletes one draw by id and nothing by label. No function's
+  arguments changed, so the `santa` Edge Function and the pages are as
+  they were, and nothing a member sees changes.
+- **The migration** (`2026-11-30_secret_santa_wipe_by_draw.sql`, for the
+  user to run) places the notes already there and deletes none. Where it
+  can't tell which of two draws a note belongs to, it leaves the note
+  alone, and no wipe will take it. It ends by showing three counts.
+- **The rehearsal** has a 16th check (two draws, one label, one thrown
+  away). It also counts only its own draws now: as first written it would
+  have failed on the live database, where the members it plays give in the
+  real draw.
+- **Verified:** on the local Postgres, the migration on a database with a
+  history like the live one's, the rehearsal on that and on a fresh
+  database, and 16 breaks of the SQL each caught; two new tests, with 17
+  breaks of the text each caught in a scratch clone; the suite passes
+  (1,178). Not verified: the live database, until the migration is run
+  there.
+
 ## 2026-11-30 (follow-up 6): things the review found untrue, made true
 
 - **Asked:** a product and code review of the whole site (kept local, not

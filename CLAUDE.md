@@ -419,7 +419,10 @@ Edge Function secret only it holds; the database keeps sealed boxes. So:
 never read `santa_pairs` or `santa_boxes` from a script, never print a pair,
 never add a function that hands a box or a giftee to a signed-in caller
 other than the giver's own, and never put a name in an email or a push
-(Resend and the push services keep what they carry). `SANTA_KEY` goes from
+(Resend and the push services keep what they carry). A Secret Santa inbox
+note carries its draw (`member_messages.draw_id`), which is how throwing a
+draw away takes its own notes and no other draw's: anything new that writes
+one sets it, and nothing finds a note by its label or wording again. `SANTA_KEY` goes from
 OpenSSL straight to the clipboard, never printed or saved. Email uses the
 general secrets `RESEND_API_KEY` and `EMAIL_FROM`; **never add
 `REMINDERS_FROM`**, which switches reminder emails on for every member.
