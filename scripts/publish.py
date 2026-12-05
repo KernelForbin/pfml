@@ -55,8 +55,10 @@ DATA_BUCKET = "league-data"
 EXPORT_BUCKET = "league-exports"
 
 # What the pages read, beside each season's own file. index.json is last on
-# purpose (see data_files). The two hand-kept ones are never built.
-HAND_KEPT_SITE_FILES = ("playlists.json", "round_material.json")
+# purpose (see data_files). The kept ones are never built: two are kept by
+# hand, and player_playlists.json (which playlist is whose) is written by
+# scripts/player_playlists.py. All three are backed up too.
+HAND_KEPT_SITE_FILES = ("playlists.json", "round_material.json", "player_playlists.json")
 SITE_FILES = ("career.json", "profiles.json", "lookup.json", "catalog.json", "vault.json", "playlist_stats.json",
               ) + HAND_KEPT_SITE_FILES + ("index.json",)
 
@@ -82,10 +84,10 @@ def backup_files():
     hand-kept translations."""
     files = [p for f in build.season_folders() for p in sorted(f.iterdir()) if p.suffix in (".csv", ".json")]
     extras = (ART_CACHE, build.DATA_DIR / build.TRANSLATIONS_FILE,
-              # hand-set matches for round_playlists.py, and the two hand-kept
-              # files that live beside the built ones (found 2026-11-30: none
-              # of the three had a copy anywhere but this laptop and, for the
-              # last two, the bucket the next publish overwrites)
+              # hand-set matches for round_playlists.py, and the kept files
+              # that live beside the built ones (found 2026-11-30: none had a
+              # copy anywhere but this laptop and, for the kept ones, the
+              # bucket the next publish overwrites)
               build.DATA_DIR / "playlist_overrides.json") + tuple(build.OUT_DIR / n for n in HAND_KEPT_SITE_FILES)
     files += [p for p in extras if p.exists()]
     return files

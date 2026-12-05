@@ -752,10 +752,26 @@ class ProfilePage(unittest.TestCase):
         keys = re.findall(r'\{ key: "(\w+)", label: "[^"]+", first: "[^"]+", last: "[^"]+",', table)
         self.assertEqual(keys, ["points", "place", "round", "title", "artist", "album", "backers"])
         self.assertEqual(keys[0], "points", "best first by default, as Best tracks was")
-        tracks = js_function(js, "function renderProfileTracks(prof)")
+        tracks = js_function(js, "function renderProfileTracks(prof, links)")
         self.assertIn("(prof && prof.tracks) || []", tracks)
         self.assertIn("reversed = !reversed; draw();", tracks)
         self.assertIn("return reversed ? -c : c;", js_function(js, "function sortTracks(tracks, sort, reversed)"))
+
+    def test_tracks_link_their_own_spotify_playlist(self):
+        # Asked 2026-12-05: every track they've sent, as a playlist of
+        # their own, linked on their profile (scripts/player_playlists.py)
+        js = read("app.js")
+        init = js_function(js, "function initProfile()")
+        self.assertIn('PFML.loadJSON("player_playlists.json").catch(function () { return null; })', init,
+                      "optional: a profile still loads before any are published")
+        self.assertIn("renderProfileTracks(prof, res[3]);", init)
+        self.assertIn("profilePlaylistLink(links, prof)", js_function(js, "function renderProfileTracks(prof, links)"))
+        link = js_function(js, "function profilePlaylistLink(links, prof)")
+        self.assertIn("links.players[prof.id]", link, "by competitor id, so a renamed player keeps theirs")
+        # https only: the file comes from the bucket, and a swapped one
+        # mustn't plant a javascript: link (README, Members only)
+        self.assertIn(r'if (!/^https:\/\//i.test(url || "")) return "";', link)
+        self.assertIn('href="\' + esc(url) + \'" target="_blank" rel="noopener"', link)
 
     def test_every_field_the_track_sorts_read_is_built(self):
         js = read("app.js")
@@ -796,7 +812,7 @@ class ProfilePage(unittest.TestCase):
         self.assertIn("if (i === 0 || i === count - 1 || Math.abs(i - cur) <= 1) out.push(i);", pages)
         self.assertIn("else if (out[out.length - 1] !== null) out.push(null);", pages)
         # both sections use it
-        tracks = js_function(js, "function renderProfileTracks(prof)")
+        tracks = js_function(js, "function renderProfileTracks(prof, links)")
         self.assertIn('var paged = pagedList(host, "block-tracks", "pfTracks", "their tracks");', tracks)
         self.assertIn("paged.set(sortTracks(tracks, sort, reversed).map(trackCard));", tracks)
         votes = js_function(js, "function renderProfileVotes(profiles, prof, name)")
@@ -817,7 +833,7 @@ class ProfilePage(unittest.TestCase):
         init = js_function(js, "function initProfile()")
         self.assertIn('if (profiles && profiles.givenTracks) renderProfileVotes(profiles, prof, p.name);\n'
                       '      else $("block-votes").hidden = true;', init)
-        self.assertLess(init.index("renderProfileTracks(prof);"), init.index("renderProfileVotes("))
+        self.assertLess(init.index("renderProfileTracks(prof, res[3]);"), init.index("renderProfileVotes("))
         # on the page right under Tracks
         page = read("profile.html")
         self.assertIn('<section class="shell block" id="block-votes">\n    <h2>Votes</h2>', page.replace("\r\n", "\n"))

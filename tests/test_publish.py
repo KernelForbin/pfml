@@ -160,8 +160,11 @@ class Backup(unittest.TestCase):
             (root / "data" / "playlist_overrides.json").write_text("{}")
             (root / "site" / "data" / "round_material.json").write_text('{"rounds": {}}')
             (root / "site" / "data" / "playlists.json").write_text("{}")
+            # which Spotify playlist is whose (scripts/player_playlists.py)
+            (root / "site" / "data" / "player_playlists.json").write_text('{"players": {}}')
             backed_up = Supabase().publish().names(publish.EXPORT_BUCKET)
-        for name in ("playlist_overrides.json", "site-data/round_material.json", "site-data/playlists.json"):
+        for name in ("playlist_overrides.json", "site-data/round_material.json", "site-data/playlists.json",
+                     "site-data/player_playlists.json"):
             self.assertIn(name, backed_up)
 
     def test_a_file_that_changed_has_its_old_copy_kept_first(self):
@@ -210,14 +213,16 @@ class WhatMembersAreSent(unittest.TestCase):
         self.assertEqual(sent[-1], "index.json", "Home follows index.json to the rest, so it lands last")
         self.assertEqual(sent[:2], ["season1.json", "season2.json"])
 
-    def test_the_two_hand_kept_files_go_too(self):
+    def test_the_kept_files_go_too(self):
         with sandbox() as root, quiet():
             make_season(root / "data" / "season1", [ROUND])
             (root / "site" / "data" / "round_material.json").write_text('{"rounds": {}}')
             (root / "site" / "data" / "playlists.json").write_text("{}")
+            (root / "site" / "data" / "player_playlists.json").write_text('{"players": {}}')
             sent = Supabase().publish().names(publish.DATA_BUCKET)
         self.assertIn("round_material.json", sent)
         self.assertIn("playlists.json", sent)
+        self.assertIn("player_playlists.json", sent, "the profile page's playlist links")
 
     def test_anything_else_in_the_folder_stays_there(self):
         # found 2026-11-30: every *.json in site/data went to the members' bucket

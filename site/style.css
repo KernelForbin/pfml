@@ -1516,6 +1516,8 @@ body.auth-checking::before {
 .pf-track-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 14px; }
 .pf-track-label { font-size: 0.85rem; font-weight: 600; color: var(--muted); }
 .pf-track-tools .rp-jump, .pf-track-tools .pill { margin: 0; }
+/* their Spotify playlist, at the row's far end (wrapping under on a phone) */
+.pf-track-tools .pf-playlist { margin-left: auto; text-decoration: none; }
 /* beside its label even on phones, where .rp-jump goes full width */
 .pf-track-tools .rp-jump { display: inline-block; width: auto; }
 .pf-track-dir, .pf-track-more { font-family: inherit; cursor: pointer; }

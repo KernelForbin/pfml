@@ -21,8 +21,8 @@ league data: after sign-in they download it from that bucket, which only
 linked members can read. The stats pages never call Spotify's API: every
 Spotify link on them is a plain `open.spotify.com` URL built from IDs
 already present in the export. (Track search, and the scripts that build
-playlists on the user's own account, do call it: Searching, and The
-league's playlists, below.)
+playlists on the user's own account, do call it: Searching, The
+league's playlists, and Each player's playlist, below.)
 
 **None of the league data is in this repo.** `data/` and `site/data/` are
 git-ignored, and the deploy refuses to run if a JSON, CSV or `.env*` file
@@ -150,6 +150,8 @@ site/                    everything GitHub Pages serves
     round_material.json  hand-maintained: each round's prompt, for Home
                          (Rounds on Home); NOT touched by build.py
     playlist_stats.json  written by publish.py: each playlist's size
+    player_playlists.json  written by player_playlists.py: each player's
+                         own playlist; NOT touched by build.py
   CNAME
 ```
 
@@ -908,7 +910,8 @@ now, in order:
    other copy with whatever was local, so a hand-kept file damaged here
    took its backup with it. Three hand-kept files that had no backup are
    in it now: `data/playlist_overrides.json`, and `round_material.json` and
-   `playlists.json` from `site/data` (as `site-data/<name>`). Nothing
+   `playlists.json` from `site/data` (as `site-data/<name>`), and since
+   2026-12-05 `player_playlists.json` too (README, Each player's playlist). Nothing
    prunes `history/`; the files are a few kilobytes each.
 4. **Sends the members' files by name**, each season's and those in
    `publish.SITE_FILES`, never "every `.json` in `site/data`": a scratch
@@ -1361,6 +1364,50 @@ seasons.
 `tests/test_league_playlists.py` covers it offline, and
 `tests/test_live_league_playlists.py` reads the real playlists.
 
+## Each player's playlist
+
+Asked 2026-12-05: every player who has submitted a track has a Spotify
+playlist, "PFML - <name>'s Submitted Tracks", of every track they've
+sent, linked from their profile (Spotify playlist, beside the Tracks
+sort) and brought up to date every round with the rest of the data.
+
+`python scripts/player_playlists.py --dry-run` says what's missing, and
+without `--dry-run` it makes any playlist not made yet and adds what's
+missing. It reads what `publish.py` built, `site/data/profiles.json`, so
+the playlist holds what the profile's Tracks list does, and puts each
+player's tracks on oldest season and round first: a new round's track
+goes on the end. A player with no tracks yet gets no playlist.
+
+- **Which is whose** is kept in `site/data/player_playlists.json`
+  (`{"players": {competitor id: {name, url}}}`), written by the script and
+  never by `build.py`. `publish.py` sends it to members with the other kept
+  files and backs it up. By id, so a player renamed in Music League keeps
+  their playlist (its name on Spotify stays the old one). A player not in
+  it is matched to the account's own playlist of exactly their playlist's
+  name before a new one is made, so losing the file doesn't make copies.
+- **Only adds,** as `league_playlists.py` does, by the same rules: a track
+  already there by id or by exact name and artists isn't added again
+  (one player sent the same song twice: it went on once), nothing is
+  removed or reordered, and it reads each playlist back and stops if
+  anything is missing. A player's link is saved before their tracks go
+  on, so a stop partway leaves nothing for a rerun to make twice.
+- **The profile** reads `player_playlists.json` as optional: before it's
+  published, or for a player not in it, there's simply no link. A link
+  that isn't `https` isn't drawn.
+- **Public, whatever is asked** (measured 2026-12-05): playlists are made
+  with `"public": false`, as `round_playlists.py` makes the round ones,
+  and Spotify made every one public anyway. `GET /playlists/{id}` says
+  `"public": true`, a `PUT` with `"public": false` is accepted (an empty
+  204) and changes nothing, and every playlist the account owns, the
+  round playlists included, reads as public. Signed out, the playlist page
+  opens and says "Public Playlist". So each player's name, in their
+  playlist's title, is on Spotify for anyone who finds it.
+
+The first run, 2026-12-05, made 22 playlists and put 848 tracks on, every
+one checked back; a rerun added nothing. `tests/test_player_playlists.py`
+covers it offline, and `tests/test_live_player_playlists.py` reads the
+real playlists.
+
 ## Player focus and comparison
 
 Open Standings on any season page and click a name to filter everything below
@@ -1546,6 +1593,8 @@ stats come from `career.json`; each season's finish, every track they've
 submitted (`tracks`, best first, newest first on equal points), the three biggest fans (most points given to this
 player) and favorites (most points this player gave), all summed over
 every season, come from `profiles.json` (`build_profiles` in `build.py`).
+The Tracks list links the player's own Spotify playlist of every one of
+them, from `player_playlists.json` (Each player's playlist, above).
 A third list, **Votes most like them** (`tasteTwins`, `taste_twins` in
 `build.py`), names the three players whose voting is closest. In each round
 both voted in, take each one's points over the songs neither of them sent,

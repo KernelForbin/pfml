@@ -1,5 +1,41 @@
 # Changelog
 
+## 2026-12-05: each player's own playlist
+
+- **Asked:** a Spotify playlist for each player of every track they've
+  submitted, named "PFML - <name>'s Submitted Tracks", linked on their
+  profile and updated every round with the data and the other playlists.
+- **`scripts/player_playlists.py`** makes any that don't exist yet and adds
+  what's missing, oldest first, from the built `profiles.json`. It only
+  adds, by `league_playlists.py`'s rules, and checks each one back. Which
+  playlist is whose is kept by competitor id in
+  `site/data/player_playlists.json`, which `publish.py` now sends and backs
+  up. "Update the data" runs it after the league's playlists.
+- **On the profile:** a Spotify playlist pill at the end of the Tracks
+  sort row. No file, or no entry, means no link.
+- **Made on the real account:** 22 playlists, 848 tracks, every one read
+  back; a rerun added nothing. One player had sent the same song twice,
+  and it went on once.
+- **Found:** Spotify makes playlists public whatever is asked. `"public":
+  false`, on creating or after, is accepted and ignored, and every
+  playlist on the account reads as public, the round playlists included.
+  The players' names in these titles are on Spotify for anyone who finds
+  them (README, Each player's playlist).
+- **Verified:** the suite passes. 15 breaks in a scratch clone were each
+  caught: order, a repeat going on twice, finding a playlist by name, the
+  link kept by id, a dry run changing nothing, the check-back, the link
+  saved before adding, no playlist for nobody's tracks, a pick with no
+  Spotify copy, publish sending the file, and five on the page. The new
+  live test reads every link and every track back from Spotify, and
+  passes. In a browser, on a stubbed copy with the real profiles, at
+  1024 and 375 wide, light and dark: the link sits at the end of the
+  row, or wraps under on a phone, with 14.5:1 contrast in dark and no
+  sideways scroll. Without the file, there's no link and the page is
+  otherwise the same. Home, All-Time, Season 3, a round page and the
+  repeat checker load with no errors.
+- **Not verified:** the link on the live site, until the push and a
+  publish.
+
 ## 2026-11-30 (follow-up 12): the schema is a definition again, and SQL runs in a check
 
 - **Asked:** the review's largest chunk. Nothing a member sees changes,

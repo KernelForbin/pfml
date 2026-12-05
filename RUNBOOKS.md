@@ -52,9 +52,14 @@ without a click anywhere. Measured 2026-09-23 against the real league:
    Then `python scripts/league_playlists.py`, which adds the new rounds'
    tracks to the four playlists Home links (every track, and the top 3),
    on the user's own Spotify. The user asked for it as part of this flow
-   (2026-11-02), so it needs no separate ask; it only ever adds. When it
-   added anything, run `publish.py` once more so Home's track counts
-   catch up. Report what it added. README, The league's playlists.
+   (2026-11-02), so it needs no separate ask; it only ever adds.
+   Then `python scripts/player_playlists.py`, which adds each new track
+   to its sender's own playlist, and makes one for anyone sending their
+   first track. Also part of this flow by the user's ask (2026-12-05),
+   so no separate ask; it only ever adds. README, Each player's playlist.
+   When either added anything, run `publish.py` once more, so Home's
+   track counts and any new profile link catch up. Report what each
+   added. README, The league's playlists.
 6. Close the tab afterwards and delete any scratch copy.
 
 A finished round voted on the site needs no export: `publish.py` fetches

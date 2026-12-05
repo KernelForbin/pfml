@@ -84,8 +84,9 @@ and recreated). Nothing stops it recurring, so every time:
   branch. Pushing `main` deploys the site. When waiting on a go-ahead, make
   it the bolded last line of the reply.
 - **The standing exceptions** live inside "update the data" (2026-09-23,
-  2026-11-02): its publish, and adding the new rounds' tracks to the
-  league's playlists, need no separate ask. Nothing else is covered, and
+  2026-11-02, 2026-12-05): its publish, and adding the new rounds' tracks
+  to the league's playlists and to each player's own, need no separate
+  ask. Nothing else is covered, and
   pushing the repo never is.
 - **Three things ship separately,** and a change isn't live until its own
   has gone: pages (push to `main`), data (`publish.py`), and the four Edge

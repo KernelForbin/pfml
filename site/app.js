@@ -2883,7 +2883,18 @@
     };
   }
 
-  function renderProfileTracks(prof) {
+  // Every track they've sent, as a Spotify playlist of their own (asked
+  // 2026-12-05): player_playlists.json, by competitor id, from
+  // scripts/player_playlists.py. https only, like Home's playlist tiles.
+  function profilePlaylistLink(links, prof) {
+    var url = prof && links && links.players && links.players[prof.id] && links.players[prof.id].url;
+    if (!/^https:\/\//i.test(url || "")) return "";
+    return '<a class="pill pf-playlist" href="' + esc(url) + '" target="_blank" rel="noopener" aria-label="' +
+      esc("Every track " + prof.name + " has submitted, as a Spotify playlist. Opens in Spotify") +
+      '">Spotify playlist &nearr;</a>';
+  }
+
+  function renderProfileTracks(prof, links) {
     var host = $("pfTracks");
     host.innerHTML = "";
     var tracks = (prof && prof.tracks) || [];
@@ -2895,7 +2906,7 @@
       '<div class="rp-jump"><select id="pfSort" class="rp-jump-select">' + TRACK_SORTS.map(function (x) {
         return '<option value="' + x.key + '">' + esc(x.label) + "</option>";
       }).join("") + "</select></div>" +
-      '<button type="button" class="pill pf-track-dir" id="pfDir"></button>');
+      '<button type="button" class="pill pf-track-dir" id="pfDir"></button>' + profilePlaylistLink(links, prof));
     host.appendChild(tools);
     var paged = pagedList(host, "block-tracks", "pfTracks", "their tracks");
     function draw() {
@@ -3030,7 +3041,9 @@
       PFML.loadJSON("index.json"),
       PFML.loadJSON("career.json"),
       // null if not published yet: the page still shows what career.json has
-      PFML.loadJSON("profiles.json").catch(function () { return null; })
+      PFML.loadJSON("profiles.json").catch(function () { return null; }),
+      // null until the first player playlists are published: no link
+      PFML.loadJSON("player_playlists.json").catch(function () { return null; })
     ]).then(function (res) {
       var c = res[1], profiles = res[2];
       knowPeople(c.players);
@@ -3054,7 +3067,7 @@
       renderProfileCareer(c, p, prof);
       renderProfileSeasons(prof);
       renderProfilePrompts(prof);
-      renderProfileTracks(prof);
+      renderProfileTracks(prof, res[3]);
       // profiles.json from before 2026-11-30 has no givenTracks: no section,
       // rather than a wrong "hasn't given any points"
       if (profiles && profiles.givenTracks) renderProfileVotes(profiles, prof, p.name);
