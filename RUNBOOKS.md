@@ -51,12 +51,16 @@ without a click anywhere. Measured 2026-09-23 against the real league:
    standing go-ahead doesn't cover `--force`.
    Then `python scripts/league_playlists.py`, which adds the new rounds'
    tracks to the four playlists Home links (every track, and the top 3),
-   on the user's own Spotify. The user asked for it as part of this flow
+   on the league's PFML Spotify account. The user asked for it as part of this flow
    (2026-11-02), so it needs no separate ask; it only ever adds.
    Then `python scripts/player_playlists.py`, which adds each new track
    to its sender's own playlist, and makes one for anyone sending their
    first track. Also part of this flow by the user's ask (2026-12-05),
    so no separate ask; it only ever adds. README, Each player's playlist.
+   A playlist it makes comes out private on PFML, and it says so: the
+   user makes it public in the Spotify app (its ... menu, Make public).
+   Check its page opens signed out before the publish that links it, or
+   that player's profile links a playlist members can't open.
    When either added anything, run `publish.py` once more, so Home's
    track counts and any new profile link catch up. Report what each
    added. README, The league's playlists.
@@ -146,8 +150,11 @@ When a round on the Submit page has closed: `python scripts/round_playlists.py
 where, and any match it was unsure of (with its link). Ask before using
 `--accept` or setting a match by hand in `data/playlist_overrides.json`
 (local, git-ignored). Then run it for real, which builds both playlists
-on the user's own Spotify and YouTube accounts. That writes to their
-accounts and to the database, so it needs their go-ahead each time. Never
+on the league's PFML Spotify account and the user's YouTube. That writes
+to those accounts and to the database, so it needs their go-ahead each
+time. The Spotify one comes out private on PFML (README, Each player's
+playlist): the user makes it public in the Spotify app before members
+can open it, and checking its page opens signed out is the proof. Never
 read `site_submission_owners`; the script doesn't, and a test holds it.
 README, Submissions on the site.
 

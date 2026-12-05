@@ -40,7 +40,8 @@ class FakeSpotify:
     real ones (rows carry "item"), made with create_playlist and added to
     with POST at the end. `drop` stands in for a track that doesn't go on."""
 
-    def __init__(self, playlists=None, drop=()):
+    def __init__(self, playlists=None, drop=(), public=True):
+        self.public = public   # what Spotify makes a new playlist, whatever was asked
         self.lists = {k: [track(t) for t in v] for k, v in (playlists or {}).items()}
         self.names = {k: k for k in self.lists}
         self.drop, self.calls, self.made = set(drop), [], []
@@ -60,6 +61,8 @@ class FakeSpotify:
             off, limit = params["offset"], params["limit"]
             return {"items": rows[off:off + limit], "next": "more" if off + limit < len(rows) else None}
         items = self.lists[path.split("/")[2]]
+        if method == "GET" and (params or {}).get("fields") == "public":
+            return {"public": self.public}
         if method == "GET":
             off, limit = params["offset"], params["limit"]
             nxt = "more" if off + limit < len(items) else None
@@ -208,6 +211,16 @@ class WhenSomethingsOff(unittest.TestCase):
         want, skipped = pp.missing(rows, ([], []))
         self.assertEqual([r[1] for r in want], ["x1"])
         self.assertEqual([r[2] for r in skipped], ["A YouTube pick"])
+
+    def test_a_new_playlist_that_came_out_private_is_named(self):
+        # the PFML account makes every new one private, whatever is asked,
+        # and members can't open a private one (measured 2026-12-05)
+        with league():
+            log = run(FakeSpotify(public=False))
+        self.assertIn("! PFML - Ann's Submitted Tracks is private: make it public", log)
+        with league():
+            log = run(FakeSpotify())
+        self.assertNotIn("is private", log)
 
     def test_needs_the_built_profiles(self):
         with sandbox(), self.assertRaises(SystemExit) as stop:

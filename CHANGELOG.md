@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-05 (follow-up): the playlists move to the PFML account
+
+- **Asked:** move every playlist the site links to the league's own
+  Spotify account, PFML, on the same family plan, and update every link.
+- **Moved:** Home's 8 and the 22 players' playlists, 2,868 tracks, as
+  copies on PFML in the same order, each read back against a list saved
+  from the old account first. Home's and the profiles' links point at the
+  copies, published; Home's track counts come from them. The old
+  playlists are untouched, waiting on the user.
+- **Correction:** the earlier entry said Spotify makes every playlist
+  public whatever is asked. That was true of the old account only. On
+  PFML every playlist the API makes comes out private, whatever is asked,
+  and a `PUT` doesn't change it; PFML's setting for publishing new
+  playlists didn't either. Making each public by hand in the Spotify app
+  works. The first copies were published while still private, so for
+  about 10 minutes members' playlist links on Home and the profiles
+  failed; the old links went back until all 30 were public.
+- **`player_playlists.py`** now names any playlist it makes that came out
+  private, for the user to make public before the publish that links it.
+- **Sign-in always asks which account:** `connect_accounts.py spotify`
+  sends `show_dialog`, since a browser already signed in to Spotify
+  approved as that account with no screen at all.
+- **Verified:** all 30 copies read as public, open signed out and show
+  their saved track count; both playlist scripts find nothing missing on
+  them; the live playlist tests pass on PFML; the publish took Home's
+  counts for 8 of 8. Two new tests, each shown to fail without its
+  change in a scratch clone. The suite passes.
+- **Not verified:** the live site itself, signed in; the user's check.
+
 ## 2026-12-05: each player's own playlist
 
 - **Asked:** a Spotify playlist for each player of every track they've

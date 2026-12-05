@@ -1312,7 +1312,8 @@ A playlist's numbers change only when you next publish.
 ## The league's playlists
 
 Asked 2026-11-02: once a round's data comes in, its tracks go on the
-playlists Home links, all four on the user's own Spotify account:
+playlists Home links, all on the league's own Spotify account, PFML
+(Moving to the PFML account, below):
 
 - **every track** on "All Tracks Submitted" and the season's "All
   Submissions";
@@ -1364,6 +1365,31 @@ seasons.
 `tests/test_league_playlists.py` covers it offline, and
 `tests/test_live_league_playlists.py` reads the real playlists.
 
+### Moving to the PFML account
+
+Asked 2026-12-05: the 30 playlists the site links (Home's 8 and the 22
+players') moved from the user's own Spotify account to the league's own,
+PFML, on the same family plan. Spotify can't hand a playlist to another
+account, so PFML has copies, and the links point at them.
+
+- **How:** each playlist's name, description and tracks were saved from
+  the old account first (outside the repo), because PFML can't read
+  another account's playlist items: `GET /playlists/{id}/items` answers
+  403, though the playlist's own name and owner read fine (measured
+  2026-12-05). Then the scripts were signed in as PFML (README, Setting
+  up the accounts), the copies made and filled by track id in the same
+  order, each read back against the saved list, and made public by hand
+  (Each player's playlist, below). Then the two link files were changed
+  and published.
+- **PFML isn't the developer app's owner.** The app belongs to the old
+  account; PFML is added under its User Management (Development Mode),
+  and the app keeps working while its owner has Premium.
+- **Not carried over:** followers (16 follows across three of Home's
+  playlists stayed on the old copies), and the "playlist by" name.
+- **Round pages' playlists** are Music League's, on no account of the
+  user's, and didn't move. Site rounds' playlists are made by whichever
+  account the scripts are signed in to; none had been made yet.
+
 ## Each player's playlist
 
 Asked 2026-12-05: every player who has submitted a track has a Spotify
@@ -1394,14 +1420,21 @@ goes on the end. A player with no tracks yet gets no playlist.
 - **The profile** reads `player_playlists.json` as optional: before it's
   published, or for a player not in it, there's simply no link. A link
   that isn't `https` isn't drawn.
-- **Public, whatever is asked** (measured 2026-12-05): playlists are made
-  with `"public": false`, as `round_playlists.py` makes the round ones,
-  and Spotify made every one public anyway. `GET /playlists/{id}` says
-  `"public": true`, a `PUT` with `"public": false` is accepted (an empty
-  204) and changes nothing, and every playlist the account owns, the
-  round playlists included, reads as public. Signed out, the playlist page
-  opens and says "Public Playlist". So each player's name, in their
-  playlist's title, is on Spotify for anyone who finds it.
+- **The account decides public or private, not the API** (measured
+  2026-12-05). Members open these links signed in as themselves, so a
+  playlist has to be public. On the first account every playlist made
+  through the API came out public, even asked for `"public": false`; on
+  the PFML account every one came out private, even asked for
+  `"public": true` (the create call answers `true`, then it reads `false`
+  and its page is a 404 signed out). A `PUT` changing `public` is accepted
+  (an empty 204) and changes nothing, on either. Turning on PFML's own
+  setting for publishing new playlists changed nothing either. What works
+  is the Spotify app: signed in as PFML, a playlist's ... menu, Make
+  public; it then reads `true`, opens signed out, and stays public as
+  tracks are added. So on PFML every new playlist is made public by hand,
+  once: `player_playlists.py` names any it made that came out private.
+  The players' names in these titles are public on Spotify, which is fine
+  (the user's call, 2026-12-05).
 
 The first run, 2026-12-05, made 22 playlists and put 848 tracks on, every
 one checked back; a rerun added nothing. `tests/test_player_playlists.py`
@@ -2171,9 +2204,9 @@ null}}}`, where null means "no copy, leave the gap".
   upload. PSY's music video (34s longer than the song) was rightly left
   out. A duo credit on Spotify has to match a channel named for either
   artist, which the first trial got wrong.
-- **Not yet measured:** whether members who don't own it can open a
-  Spotify playlist that isn't public by its link. Check on the first real
-  round. If they can't, make it public in `Spotify.create_playlist`.
+- **Public or private is the account's, not the API's** (measured
+  2026-12-05; Each player's playlist): `create_playlist` asks for a
+  private playlist, and what it gets depends on the account.
 
 **Setting up the accounts (once).** These are your own accounts (decided
 2026-10-19). Put the ids and secrets in `.env` yourself: never in chat,
@@ -2186,7 +2219,12 @@ never in a commit.
 2. In the app's Settings, copy the Client ID and Client secret into
    `.env` as `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET`.
 3. Run `python scripts/connect_accounts.py spotify`, sign in, and Agree.
-   It saves `SPOTIFY_REFRESH_TOKEN` in `.env`.
+   It saves `SPOTIFY_REFRESH_TOKEN` in `.env`. Spotify always shows which
+   account is signing in (`show_dialog`, since 2026-12-05): check it's the
+   one the playlists belong on. Without it, a browser already signed in to
+   Spotify approved as that account with no screen at all. Any account
+   other than the app's owner has to be added first under the app's
+   Settings, User Management (Development Mode).
 
 *YouTube (Google):*
 1. console.cloud.google.com, New project, "PFML playlists".

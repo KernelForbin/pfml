@@ -39,7 +39,10 @@ SERVICES = {
         "id": "SPOTIFY_CLIENT_ID", "secret": "SPOTIFY_CLIENT_SECRET", "save": "SPOTIFY_REFRESH_TOKEN",
         # make, rename and refill its own playlists; nothing else
         "scope": "playlist-modify-private playlist-modify-public playlist-read-private",
-        "extra": {},
+        # always show which account is signing in: without it, a browser
+        # already signed in to Spotify approves as that account with no
+        # screen at all (the user's call, 2026-12-05, moving to another account)
+        "extra": {"show_dialog": "true"},
     },
     "youtube": {
         "authorize": "https://accounts.google.com/o/oauth2/v2/auth",

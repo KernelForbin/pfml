@@ -481,6 +481,13 @@ class Connect(unittest.TestCase):
         self.assertIn("scope=https%3A%2F%2Fwww.googleapis.com%2Fauth%2Fyoutube&", yt)
         self.assertIn("access_type=offline", yt)
 
+    def test_spotify_always_shows_which_account_is_signing_in(self):
+        # a browser already signed in would otherwise approve as that
+        # account without a word (asked 2026-12-05)
+        with fake_env():
+            sp = ca.authorize_url("spotify", "state123")
+        self.assertIn("show_dialog=true", sp)
+
 
 class Database(unittest.TestCase):
 

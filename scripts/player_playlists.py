@@ -11,10 +11,11 @@ profile page's Tracks list, so the playlist and the page agree), and puts
 each player's tracks on in the order they were sent: oldest season and
 round first, so a new round's track goes on the end.
 
-The playlists are on the user's own Spotify (round_playlists.py's sign-in,
-.env). They're asked for as private, as the round playlists are, but
-Spotify makes them public anyway (measured 2026-12-05; README, Each
-player's playlist). Which playlist is whose is kept in
+The playlists are on the league's PFML Spotify account (round_playlists.py's
+sign-in, .env). Whether they're public is up to the account, not what's
+asked (measured 2026-12-05; README, Each player's playlist), and members
+can only open a public one: a new one that came out private is named, for
+the user to make public in the Spotify app. Which playlist is whose is kept in
 site/data/player_playlists.json, by competitor id, so a renamed player
 keeps theirs; publish.py uploads it for the profile page and backs it up.
 A player not in it yet is matched to one of the account's playlists with
@@ -142,6 +143,12 @@ def run(dry_run=False, spotify=None, log=print):
         if not playlist:
             playlist = spotify.create_playlist(name, description(prof["name"]))
             made += 1
+            # the PFML account makes every new playlist private whatever is
+            # asked, and members can't open a private one (measured
+            # 2026-12-05): say so, for the user to switch it in the app
+            if not spotify.call("GET", f"/playlists/{playlist}", {"fields": "public"}).get("public"):
+                log(f"  ! {name} is private: make it public in Spotify (its ... menu, Make public) "
+                    "before publishing, or members can't open it.")
         # saved before anything is added: a stop below still leaves the
         # link, so a rerun finds this playlist rather than making another
         if (links.get(pid) or {}).get("url") != f"https://open.spotify.com/playlist/{playlist}" \
