@@ -1242,6 +1242,22 @@ repo's pages. The file:
   drops it.
 - `lastRound` (optional): the season's last round, so no tile names a round
   past it.
+- `voting` (optional, on a round; asked 2026-12-08 for the Secret Santa
+  round): once Music League has the round's songs and is voting, the
+  current round's tile turns into a voting tile (`votingTile` in `app.js`):
+  a Voting tag, the prompt folded under "The prompt", Listen on Spotify
+  and Vote on Music League (the `submitLink`), and a compact list of the
+  tracks, each with "Gift for" over who it's for. `voting.playlist` must be
+  `https://open.spotify.com/playlist/<22 characters>` exactly (no `?si=`),
+  or there's no Listen button. `voting.tracks` is a list of `title`,
+  `artist` and `giftFor`, in the playlist's order. **Never who sent a
+  track:** Music League hides that until the results, the tile reads only
+  those three fields, and the file must hold nothing else, since members
+  can read the file itself. The giftee comes from the round's own visible
+  notes on Music League ("A gift for ..."), never from the Secret Santa
+  tables. When the round's results come in it moves to Just finished as
+  usual, and its `voting` is never read again. A giver's own Secret Santa
+  line still lands in the tile. The next round's tile never votes.
 
 When the league announces a new round's prompt, add it to `rounds` and
 publish. Without the file, there are no Current or Next round tiles; the
@@ -1258,6 +1274,14 @@ three, Round 10 with the button, Round 11 with its prompt); Round 10 just in
 25 hours on, no results tile. No sideways scroll, no title or name cut off
 (they wrap; at 375px they had been cut, so the ellipsis went), every text
 pair at least 4.86:1 (the muted artist line on the leader's wash, light).
+
+Checked 2026-12-08 on a stubbed copy with made-up data at 375px and
+1024px, light and dark: the voting tile with 8 tracks, a long title and
+a long name (the name keeps its width up to 45% and the title wraps), no
+sideways scroll, every text pair at least 4.9:1 (the muted "Gift for" and
+artist on the shaded rows, light). A playlist link with `?si=` dropped the
+Listen button, markup in a title showed as text, an extra `submitter`
+field showed nowhere, and without `voting` the tile was as before.
 
 ## From the vault
 

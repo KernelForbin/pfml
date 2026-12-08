@@ -143,6 +143,16 @@ publish, which outside "update the data" needs their go-ahead. If they
 name its writer too, keep that for `prompters.json` once the round is in
 an export.
 
+When a round goes to voting and the user gives its playlist link, the
+current round's tile can show it (README, Rounds on Home, `voting`): the
+link without its `?si=` part, and the tracks in the playlist's order with
+who each is a gift for, read from the round's page on Music League in
+Claude in Chrome (its visible notes, as every voter sees them). Write
+`title`, `artist` and `giftFor` only, never who sent a track, and never
+look at the Secret Santa tables for it. A note that doesn't plainly name
+one giftee: ask the user rather than guess. Then publish, with their
+go-ahead.
+
 ## A closed site round's playlists
 
 When a round on the Submit page has closed: `python scripts/round_playlists.py

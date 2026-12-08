@@ -1,5 +1,27 @@
 # Changelog
 
+## 2026-12-08: the current round's tile while it's voting
+
+- **Asked:** when the Secret Santa round's playlist is out, show the
+  current round on Home as voting, link its playlist, and list its tracks
+  compactly with who each is a gift for, never who sent it; no player.
+- **Built:** an optional `voting` on a round in `round_material.json`
+  (its playlist and its tracks' title, artist and giftFor). With it, the
+  current round's tile shows a Voting tag, the prompt folded away, Listen
+  on Spotify, Vote on Music League and the list. Without it, nothing
+  changes. The data goes in by hand when the user gives the link
+  (RUNBOOKS, New round prompts on Home).
+- **Verified:** three new tests (the tile, that it reads no field but
+  those three, and that the playlist link is only ever a Spotify
+  playlist), and seven breaks in a scratch clone, each caught. In a
+  browser on a stubbed copy with made-up data at 375px and 1024px, light
+  and dark: no sideways scroll, every text pair at least 4.9:1, a bad
+  link dropped its button, markup showed as text, a `submitter` field
+  showed nowhere, a giver's own giftee line still landed in the tile, and
+  the tile without `voting` was as before. The suite passes.
+- **Not verified:** the real round's data and the live page; waiting on
+  the playlist link.
+
 ## 2026-12-05 (follow-up): the playlists move to the PFML account
 
 - **Asked:** move every playlist the site links to the league's own

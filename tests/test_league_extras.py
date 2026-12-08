@@ -179,7 +179,8 @@ class RoundMaterial(unittest.TestCase):
     def test_the_rounds_follow_the_export_so_a_new_round_moves_every_tile_along(self):
         # the export holds finished rounds only: the one after the last is current
         self.assertIn("var current = season.roundCount + 1;", self.fn)
-        self.assertIn('$("materialCard").innerHTML = roundTile(season, current, prompts[current], submit);', self.fn)
+        self.assertIn('$("materialCard").innerHTML = voting', self.fn)
+        self.assertIn(": roundTile(season, current, prompts[current], submit);", self.fn)
         self.assertIn('$("nextCard").innerHTML = roundTile(season, current + 1, prompts[current + 1], null);', self.fn)
         self.assertIn("if (!m || m.season !== season.key) return;", self.fn)
         self.assertIn("return s.key === index.currentSeason;", self.fn)
@@ -204,7 +205,9 @@ class RoundMaterial(unittest.TestCase):
         # asked 2026-11-14: "Submit on Music League", in a new tab
         self.assertIn('var submit = MATERIAL_SUBMIT.test(m.submitLink || "") ? m.submitLink : null;', self.fn)
         self.assertIn('href="\' + submit + \'" target="_blank" rel="noopener">Submit on Music League', self.tile)
-        self.assertEqual(self.fn.count("submit)"), 1, "the next round never gets the button")
+        # the current round's tile gets it, in submission or in voting; the next round's never
+        self.assertEqual(self.fn.count("submit)"), 2)
+        self.assertIn("roundTile(season, current + 1, prompts[current + 1], null);", self.fn)
         rule = re.search(r"var MATERIAL_SUBMIT = /(.+)/;", self.js).group(1).replace("\\/", "/")
         self.assertTrue(re.search(rule, "https://app.musicleague.com/l/0123456789abcdef0123456789abcdef/"))
         for bad in ("https://app.musicleague.com.evil.com/l/0123456789abcdef0123456789abcdef/",
@@ -228,6 +231,49 @@ class RoundMaterial(unittest.TestCase):
             with self.subTest(field):
                 self.assertIn(field, self.results)
         self.assertIn('(shared(t) ? "T" : "") + t.place', self.results)
+
+    def test_the_current_round_in_voting_gets_its_own_tile_and_the_next_round_never_does(self):
+        # asked 2026-12-08: once the Secret Santa round's playlist is out,
+        # the current round shows voting, its playlist and its tracks
+        self.assertIn("var voting = votingOf(prompts[current]);", self.fn)
+        self.assertIn("? votingTile(season, current, prompts[current], voting, submit)", self.fn)
+        self.assertIn(": roundTile(season, current, prompts[current], submit);", self.fn)
+        self.assertEqual(self.fn.count("votingTile("), 1, "only the current round votes")
+        vote = body(self.js, "function votingTile(season, n, r, v, submit) {")
+        self.assertIn('<span class="material-phase">Voting</span>', vote)
+        self.assertIn(">Listen on Spotify &nearr;</a>", vote)
+        self.assertIn(">Vote on Music League &nearr;</a>", vote)
+        self.assertIn("Gift for <b>' + esc(t.giftFor) + \"</b>", vote)
+        # still a material-card with its links, so a giver's own Secret
+        # Santa line (renderSanta) lands in it as before
+        self.assertIn("""'<article class="material-card is-voting" data-round="' + n + '">'""", vote)
+        self.assertIn("""'<p class="material-links">'""", vote)
+
+    def test_the_voting_list_never_shows_who_sent_a_track(self):
+        # Music League hides the senders until the results, and so does Home:
+        # a track is read for its title, artist and who it's for, nothing else
+        vote = body(self.js, "function votingTile(season, n, r, v, submit) {")
+        self.assertEqual(set(re.findall(r"\bt\.([A-Za-z_]+)", vote)), {"title", "artist", "giftFor"})
+        for word in ("submitter", "sent by", "sender", "giver"):
+            with self.subTest(word):
+                self.assertNotIn(word, vote.lower())
+        for field in ("esc(t.title)", "esc(t.artist)", "esc(t.giftFor)", "esc(r.title)", "esc(p.trim())"):
+            with self.subTest(field):
+                self.assertIn(field, vote)
+
+    def test_the_voting_playlist_is_only_ever_a_spotify_playlist(self):
+        fn = body(self.js, "function votingOf(r) {")
+        self.assertIn('playlist: VOTING_PLAYLIST.test(v.playlist || "") ? v.playlist : null,', fn)
+        self.assertIn("if (!v || typeof v !== \"object\") return null;", fn)
+        rule = re.search(r"var VOTING_PLAYLIST = /(.+)/;", self.js).group(1).replace("\\/", "/")
+        self.assertTrue(re.search(rule, "https://open.spotify.com/playlist/0123456789abcdefABCDEF"))
+        for bad in ("https://open.spotify.com/playlist/0123456789abcdefABCDEF?si=x",
+                    "https://open.spotify.com.evil.com/playlist/0123456789abcdefABCDEF",
+                    "http://open.spotify.com/playlist/0123456789abcdefABCDEF",
+                    "https://open.spotify.com/album/0123456789abcdefABCDEF",
+                    'https://open.spotify.com/playlist/0123456789abcdefABCDE"', "javascript:alert(1)"):
+            with self.subTest(bad):
+                self.assertIsNone(re.search(rule, bad))
 
     def test_the_prompt_never_ships_in_the_repo(self):
         # the league's own text, and it can name a player: data, not page

@@ -1291,6 +1291,26 @@ body.auth-checking::before {
 .material-links { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 0; }
 .material-card .pill { margin: 0; }
 .material-waiting { color: var(--muted); }
+/* the current round in voting (app.js votingTile): the prompt folded away,
+   then its tracks in compact rows, each with who it's a gift for */
+.material-phase {
+  display: inline-block; margin-left: 6px; padding: 2px 8px; border-radius: 999px; vertical-align: 1px;
+  background: var(--magenta); color: #fff; font-size: 0.68rem; letter-spacing: 0.04em;
+}
+.material-prompt { margin: 8px 0 0; }
+.material-prompt summary { cursor: pointer; color: var(--magenta-text); font-weight: 600; font-size: 0.9rem; }
+.material-prompt .material-text { margin-top: 8px; }
+.vote-tracks {
+  list-style: none; margin: 14px 0 0; padding: 0; overflow: hidden;
+  border: 1px solid var(--border); border-radius: var(--r-sm);
+}
+.vote-tracks li { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 7px 12px; font-size: 0.92rem; line-height: 1.3; }
+.vote-tracks li + li { border-top: 1px solid var(--border-soft); }
+.vote-tracks li:nth-child(even) { background: var(--wash); }
+/* "Gift for" over the name, at its full width up to 45%: a long title
+   wraps first, so a name stays whole */
+.vote-for { flex: 0 0 auto; max-width: 45%; text-align: right; color: var(--muted); font-size: 0.78rem; line-height: 1.25; }
+.vote-for b { display: block; color: var(--ink); font-size: 0.88rem; font-weight: 600; overflow-wrap: anywhere; }
 @media (max-width: 480px) { .vault-art { width: 64px; height: 64px; } .vault-card { gap: 12px; padding: 14px; } }
 
 /* the round recap (rounds.js) */

@@ -752,7 +752,10 @@
       var current = season.roundCount + 1;
       var exists = function (n) { return !(m.lastRound > 0) || n <= m.lastRound; };
       if (exists(current)) {
-        $("materialCard").innerHTML = roundTile(season, current, prompts[current], submit);
+        var voting = votingOf(prompts[current]);
+        $("materialCard").innerHTML = voting
+          ? votingTile(season, current, prompts[current], voting, submit)
+          : roundTile(season, current, prompts[current], submit);
         $("block-material").hidden = false;
       }
       if (exists(current + 1)) {
@@ -774,6 +777,44 @@
         (link ? '<a class="pill material-link" href="' + link + '">' + esc(r.linkText || "Read the material") + " &rarr;</a>" : "") +
         (submit ? '<a class="pill material-link" href="' + submit + '" target="_blank" rel="noopener">Submit on Music League &nearr;</a>' : "") +
         "</p>" : "") +
+      "</article>";
+  }
+
+  // The current round once its songs are in and Music League is voting
+  // (asked 2026-12-08, for the Secret Santa round): its playlist and a
+  // compact list of its tracks, each with who it's a gift for. Music League
+  // keeps who sent what hidden until the results, so the list never shows
+  // it: a track is read for its title, artist and giftFor only, and the
+  // file holds nothing else (README, Rounds on Home). Voting itself stays on
+  // Music League. When the round's results come in, the export moves it to
+  // Just finished and this tile goes with it.
+  var VOTING_PLAYLIST = /^https:\/\/open\.spotify\.com\/playlist\/[A-Za-z0-9]{22}$/;
+  function votingOf(r) {
+    var v = r && r.voting;
+    if (!v || typeof v !== "object") return null;
+    return {
+      playlist: VOTING_PLAYLIST.test(v.playlist || "") ? v.playlist : null,
+      tracks: (Array.isArray(v.tracks) ? v.tracks : []).filter(function (t) { return t && t.title; })
+    };
+  }
+
+  function votingTile(season, n, r, v, submit) {
+    return '<article class="material-card is-voting" data-round="' + n + '">' +
+      '<p class="material-kicker">' + esc(season.label) + " &middot; Round " + n +
+        ' <span class="material-phase">Voting</span></p>' +
+      "<h3>" + esc(r.title) + "</h3>" +
+      '<details class="material-prompt"><summary>The prompt</summary>' +
+        String(r.text).split(/\n\s*\n/).map(function (p) { return '<p class="material-text">' + esc(p.trim()) + "</p>"; }).join("") +
+      "</details>" +
+      (v.playlist || submit ? '<p class="material-links">' +
+        (v.playlist ? '<a class="pill material-link" href="' + v.playlist + '" target="_blank" rel="noopener">Listen on Spotify &nearr;</a>' : "") +
+        (submit ? '<a class="pill material-link" href="' + submit + '" target="_blank" rel="noopener">Vote on Music League &nearr;</a>' : "") +
+        "</p>" : "") +
+      (v.tracks.length ? '<ol class="vote-tracks">' + v.tracks.map(function (t) {
+        return '<li><span class="res-what"><span class="res-title">' + esc(t.title) + "</span>" +
+          (t.artist ? '<span class="res-by">' + esc(t.artist) + "</span>" : "") + "</span>" +
+          (t.giftFor ? '<span class="vote-for">Gift for <b>' + esc(t.giftFor) + "</b></span>" : "") + "</li>";
+      }).join("") + "</ol>" : "") +
       "</article>";
   }
 
