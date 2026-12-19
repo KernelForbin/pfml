@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-19: who gave whom, on a gift round's results
+
+- **Asked:** once the Secret Santa round's results are in, every track on
+  its results should show who it was from and who it was for, and the
+  reveal should come off Home.
+- **Built:** a hand-kept, local-only `data/seasonN/gifts.json` (track to
+  giftee, per round), read by the build into `giftTo` on each song. The
+  results page shows "From" and "To", both linked, in place of
+  "Submitted by". It's written from the gift notes as the user confirmed
+  them, never from the Secret Santa tables. Home no longer asks for the
+  reveal or shows who had whom; "Your giftee" while a draw is open is
+  unchanged. `publish.py` counts gifts, so a build with fewer than the
+  last is refused.
+- **Verified:** 11 new tests, and 10 breaks in a scratch copy, each
+  caught. In a browser on a stubbed copy with made-up players: at 375px,
+  light, the line wraps to a second row for To with no sideways scroll; at
+  1280px, dark, it fits one line, text at 9.15:1 and names at 14.48:1. Home
+  with a revealed draw showed nothing and asked for no reveal; with an
+  open draw it still showed "Your giftee". No console errors. The suite
+  passes.
+- **Not verified:** the live page until it's pushed and the data
+  published.
+
 ## 2026-12-08: the current round's tile while it's voting
 
 - **Asked:** when the Secret Santa round's playlist is out, show the

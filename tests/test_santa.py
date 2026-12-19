@@ -278,13 +278,14 @@ class ThePages(unittest.TestCase):
     def setUp(self):
         self.app = read(SITE / "app.js")
 
-    def test_home_shows_your_own_and_the_reveal(self):
+    def test_home_shows_your_own(self):
         home = read(SITE / "index.html")
         self.assertIn('<section class="shell announce" id="santa" hidden></section>\n  <section class="shell announce" id="announceBox" hidden></section>', home)
         self.assertIn("renderSanta();", js_body(self.app, "function initHome() {"))
         draw = js_body(self.app, "function renderSanta() {")
         # the function is asked only when there's something to unseal
-        self.assertIn('open.length ? PFML.api.santa("mine") : { draws: [] }', draw)
+        self.assertIn("if (!open.length) return;", draw)
+        self.assertIn('PFML.api.santa("mine"),', draw)
         self.assertLess(draw.index("PFML.api.santaStatus()"), draw.index('PFML.api.santa("mine")'))
         self.assertIn('return \'<a href="profile?p=\' + encodeURIComponent(id) + \'">\' + esc(names[id] || "A member") + "</a>";', draw)
         self.assertIn("esc(d.label)", draw)

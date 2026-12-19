@@ -578,6 +578,14 @@
     if (!pinFrame) pinFrame = requestAnimationFrame(function () { pinFrame = 0; updatePins(); });
   }
 
+  // A gift round's track (README, Gift rounds): who it was from and who it
+  // was for, both linked, in place of "Submitted by".
+  function giftHtml(s) {
+    return "<span>From <b>" + personLink(s.submitterId, s.submitterName) + "</b></span>" +
+      '<span class="rp-gift-to"><span aria-hidden="true">&rarr;</span>' + avatar(s.giftTo.id, s.giftTo.name) +
+      "<span>To <b>" + personLink(s.giftTo.id, s.giftTo.name) + "</b></span></span>";
+  }
+
   function trackHtml(s, tiedPlaces) {
     var rows = voteRows(s);
     var voters = (s.votes || []).length;
@@ -599,7 +607,8 @@
       (s.forfeit ? '<p class="rp-forfeit">Didn\u2019t vote, so ' + (s.points < 0 ? "only its downvotes counted" : "it scored 0") +
         (s.forfeit.earned !== s.points ? " (voters gave it " + s.forfeit.earned + ")" : "") + ".</p>" : "") +
       '<div class="rp-submitter">' + avatar(s.submitterId, s.submitterName) +
-        "<span>Submitted by <b>" + personLink(s.submitterId, s.submitterName) + "</b></span>" +
+        (s.giftTo ? giftHtml(s)
+          : "<span>Submitted by <b>" + personLink(s.submitterId, s.submitterName) + "</b></span>") +
         (s.dailyDouble ? '<span class="dd-badge">Daily Double +' + s.dailyDouble.bonus + "</span>" : "") + "</div>" +
       (s.note ? '<p class="rp-note"><span>Their note</span>' + esc(s.note) + translationHtml(s.noteTranslation) + "</p>" : "") +
       (rows.length ? pinHtml(s) + '<div class="rp-votes">' + rows.map(voteHtml).join("") + "</div>"

@@ -335,6 +335,7 @@ def season_facts(data):
         "Daily Doubles": len((data.get("dailyDouble") or {}).get("used") or []),
         "rounds with a prompt writer": sum(1 for r in rounds if r.get("promptBy")),
         "translations": keys_in(rounds, {"translation", "noteTranslation"}),
+        "gifts": keys_in(rounds, {"giftTo"}),
     }
 
 

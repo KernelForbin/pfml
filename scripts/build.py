@@ -415,6 +415,42 @@ def load_prompters(folder, names):
     return out
 
 
+# Who each track in a gift round was for (asked 2026-12-19, for the Secret
+# Santa round): the export knows who sent a track, not who it was given to,
+# so it's kept by hand per season in data/seasonN/gifts.json, local-only
+# since it names players. It's written from the gift notes as the user
+# confirmed them, never from the draw's sealed tables. README, Gift rounds.
+GIFTS_FILE = "gifts.json"
+
+
+def load_gifts(folder, names):
+    """{(round id, track uri): giftee player id} from the season's
+    gifts.json; {} without it. Each giftee has to be one of the season's
+    players (names). Not a scoring input, so a broken file or entry is
+    skipped with a warning rather than stopping the build."""
+    path = folder / GIFTS_FILE
+    if not path.exists():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))   # hand-kept: an editor's BOM is fine
+    except (json.JSONDecodeError, OSError) as e:
+        print(f"  ! {path}: unreadable ({e}); building without gifts")
+        return {}
+    rounds = raw.get("rounds") if isinstance(raw, dict) else None
+    out = {}
+    for rid, e in (rounds.items() if isinstance(rounds, dict) else []):
+        gifts = e.get("gifts") if isinstance(e, dict) else None
+        if not isinstance(gifts, dict):
+            print(f"  ! {path}: round {rid} needs \"gifts\", track uri to giftee id; skipped")
+            continue
+        for uri, giftee in gifts.items():
+            if giftee not in names:
+                print(f"  ! {path}: round {rid}, {uri}: the giftee has to be one of this season's player ids; skipped")
+                continue
+            out[(rid, uri)] = giftee
+    return out
+
+
 def writers_pick(rnd):
     """Writer's Pick (asked 2026-11-14): the player whose songs the round's
     prompt writer gave the most points, the one who "got" the prompt best
@@ -1025,6 +1061,12 @@ def build_season(folder: Path, season_key: str, label: str, translations=None):
     if stray:
         print(f"  ! {folder / PROMPTERS_FILE}: no round has the id {', '.join(stray)}")
 
+    gifts = load_gifts(folder, names)
+    # a gift that matches no track in its round is a typo, and would never show
+    for rid, uri in sorted(set(gifts) - {(r["ID"], s["Spotify URI"]) for r in round_rows
+                                         for s in subs_by_round.get(r["ID"], [])}):
+        print(f"  ! {folder / GIFTS_FILE}: round {rid} has no track {uri}")
+
     daily = load_daily_doubles(folder)
     dd_by_track = {}
     for r in (daily["accepted"] if daily else []):
@@ -1097,6 +1139,11 @@ def build_season(folder: Path, season_key: str, label: str, translations=None):
             tr = translation_for(translations, f"{rid}|{uri}", song["note"], translated) if song["note"] else None
             if tr:
                 song["noteTranslation"] = tr
+            giftee = gifts.get((rid, uri))
+            if giftee == submitter:
+                print(f"  ! {folder / GIFTS_FILE}: {rnd['Name']} / {s['Title']}: a gift from its own sender; skipped")
+            elif giftee:
+                song["giftTo"] = {"id": giftee, "name": names[giftee]}
             if forfeit:
                 song["forfeit"] = {"earned": earned}
             if not track_id(uri):

@@ -625,7 +625,7 @@ Each card opens that round on its own full-width page,
 view: the prompt, the winner and the round playlist up top, previous/next
 round links, then a card per track in finishing order with its album art,
 place (shared places marked as ties), points and voter count, who submitted
-it and their note, and every vote cast on it (voter and points, biggest
+it and their note (in a gift round, From and To instead: Gift rounds), and every vote cast on it (voter and points, biggest
 first) with the comment that came with it in full. Rows that gave no points
 are the comment-only votes, listed last.
 
@@ -894,7 +894,7 @@ now, in order:
    (an unreviewed Daily Double round and a translation that matches
    nothing included), or if a season has less of something than the last
    build on this machine had: rounds, tracks, votes, Daily Doubles, rounds
-   with a prompt writer, translations (`season_facts`, `lost_ground`).
+   with a prompt writer, translations, gifts (`season_facts`, `lost_ground`).
    Those only grow as a season is played, so a drop means an input went
    missing or broke. That is what catches a `daily_doubles.json` that has
    gone: to the build, no file means the season has no such rule, so it
@@ -3233,8 +3233,8 @@ room's one channel stays the room page's.
 
 Asked 2026-11-28, for Season 3's Round 13: each player is secretly given
 another, to pick a song they think that person would like. The round itself
-is on Music League; the site draws, tells each player who they have, and
-reveals who had whom after voting. The user's calls that day:
+is on Music League; the site draws and tells each player who they have,
+and the round's results show who gave whom (Gift rounds). The user's calls that day:
 
 - **One loop** through everyone: nobody draws themselves, and no two just
   swap.
@@ -3281,7 +3281,10 @@ reveals who had whom after voting. The user's calls that day:
   alone.
 - **A dry run first** that tells only the admin, then thrown away, then the
   real draw.
-- **Revealed after voting**, by the admin.
+- **Revealed after voting**, by the admin. Since 2026-12-19 the reveal
+  only ends each player's "Your giftee" line on Home: who gave whom is
+  on the round's results page instead (Gift rounds), at the user's ask.
+  The Edge Function's `reveal` action is still there, but no page calls it.
 - The first real draw is among **Round 11's 19 players** (all linked
   members, checked 2026-11-28).
 
@@ -3340,8 +3343,8 @@ for pasting into Supabase, never printed or written down. So:
   draw labelled "Round N" goes in Round N's tile (`data-round` on each
   tile, and `homeTilesReady` so it waits for them); a draw with any other
   label, or whose round has no tile, keeps a card of its own in the
-  `#santa` section, the same line. After the reveal, the whole loop for 14
-  days, in that section. The inbox note links to `#santa`, which scrolls to
+  `#santa` section, the same line. Who had whom isn't on Home (it was, for
+  14 days after the reveal, until 2026-12-19). The inbox note links to `#santa`, which scrolls to
   the tile or the card. It asks the Edge Function only when `santa_status`
   says there's something to unseal.
 - The inbox (`account.js`) takes `my_messages()` beside reactions and
@@ -4232,6 +4235,33 @@ Season 3's Nordic round (Icelandic, Swedish, Dutch and two mock-Nordic
 jokes), plus one Spanish and one Portuguese comment from earlier rounds.
 Found by reading Round 4 in full and screening the rest for comments made
 mostly of words the league doesn't otherwise use, then reading every hit.
+
+## Gift rounds
+
+Asked 2026-12-19, for Season 3's Secret Santa round: on a gift round's
+results page (`round?s=...&r=...`), each track shows who it was from and
+who it was for, both linked to their profiles, in place of "Submitted by"
+(`giftHtml` in `rounds.js`). Its note still shows underneath as written,
+nicknames and all.
+
+**Kept by hand.** Music League's export knows who sent a track, not who
+it was given to, so it's recorded per season in `data/seasonN/gifts.json`
+(local-only, since it names players; `publish.py` backs it up with the
+exports). It's written from the gift notes, with any note that doesn't
+plainly name one player settled by the user, never from the Secret Santa
+tables. The build puts `giftTo: {"id", "name"}` on each song.
+
+```json
+{ "rounds": { "<round id>": { "round": "<round name>",
+                              "gifts": { "<spotify uri>": "<giftee player id>" } } } }
+```
+
+- Each giftee has to be one of that season's players, and not the
+  track's own sender. `round` is for a person reading the file.
+- Like prompt writers, it isn't a scoring input: a broken entry or file is
+  skipped with a warning, a track that isn't in its round is named, and
+  the publish refuses on either (Publish checks), or when a build has
+  fewer gifts than the last.
 
 ## Prompt writers
 

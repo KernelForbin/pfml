@@ -338,7 +338,8 @@ class ChecksBeforePublishing(unittest.TestCase):
             folder = make_season(root / "data" / "season1", [ROUND, ROUND_TWO])
             data, _ = build.build_season(folder, "season1", "Season 1")
         self.assertEqual(publish.season_facts(data), {"rounds": 2, "tracks": 5, "votes": 5, "Daily Doubles": 0,
-                                                      "rounds with a prompt writer": 0, "translations": 0})
+                                                      "rounds with a prompt writer": 0, "translations": 0,
+                                                      "gifts": 0})
 
 
 class Answer(io.BytesIO):

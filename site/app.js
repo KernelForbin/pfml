@@ -507,9 +507,10 @@
   }
 
   // Secret Santa (README, Secret Santa): who the reader is picking a song
-  // for, which only the santa Edge Function can unseal, and once the admin
-  // reveals a draw after voting, who had whom, for 14 days. Nothing for a
-  // member with nothing to see, or before the database has it.
+  // for, which only the santa Edge Function can unseal. Nothing for a
+  // member with nothing to see, or before the database has it. Who had
+  // whom isn't on Home (taken off 2026-12-19): once the round is over, its
+  // results page shows each track's From and To (README, Gift rounds).
   //
   // Your giftee goes inside the round's own tile (asked 2026-11-30), as one
   // line: the round's prompt already says what to do, so nothing else is
@@ -521,15 +522,14 @@
     PFML.api.santaStatus().then(function (status) {
       if (!status.length) return;
       var open = status.filter(function (s) { return !s.revealed_at && s.mine; });
-      var revealed = status.filter(function (s) { return s.revealed_at; });
+      if (!open.length) return;   // the function is asked only when there's something to unseal
       return Promise.all([
-        open.length ? PFML.api.santa("mine") : { draws: [] },
-        Promise.all(revealed.map(function (s) { return PFML.api.santa("reveal", { draw: s.draw_id }); })),
+        PFML.api.santa("mine"),
         PFML.api.people(),
         homeTilesReady
       ]).then(function (res) {
         var names = {};
-        Object.keys(res[2] || {}).forEach(function (u) { names[res[2][u].competitorId] = res[2][u].name; });
+        Object.keys(res[1] || {}).forEach(function (u) { names[res[1][u].competitorId] = res[1][u].name; });
         function who(id) {
           return '<a href="profile?p=' + encodeURIComponent(id) + '">' + esc(names[id] || "A member") + "</a>";
         }
@@ -550,12 +550,6 @@
               giftLine(d) + "</article>";
           }
         });
-        html += (res[1] || []).map(function (r, i) {
-          return '<article class="announce-card santa-card"><p class="announce-kicker">Secret Santa, revealed &middot; ' + esc(revealed[i].label) + "</p>" +
-            '<ol class="santa-loop">' + r.pairs.map(function (p) {
-              return "<li>" + who(p.giver) + ' <span aria-hidden="true">&rarr;</span><span class="cm-sr"> picked for </span> ' + who(p.giftee) + "</li>";
-            }).join("") + "</ol></article>";
-        }).join("");
         if (html) {
           box.innerHTML = html;
           box.hidden = false;
