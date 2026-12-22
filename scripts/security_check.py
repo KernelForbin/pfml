@@ -10,7 +10,8 @@ deploy writes the time onto the privacy page. It fails (exit 1) when:
      the site runs: supabase-js and the packages it bundles, and every
      GitHub Action the workflows pin
   2. the live Storage or Auth service reports a version inside the range of
-     one of Supabase's own advisories for it
+     one of Supabase's own advisories for it, reports none that can be read,
+     or an advisory nobody has judged gives a range that can't be read
   3. Supabase published an advisory on any of its repos since --since that
      isn't in scripts/security_reviewed.txt: a person has to judge whether
      it touches PFML. That's how the 2026-10-14 Storage advisory surfaced;
@@ -157,9 +158,11 @@ def version_tuple(v):
 
 def in_range(version, spec):
     """Whether version falls in an advisory range like "<= 1.80.1",
-    ">= 2.29.7 and < 2.146.0" or ">= 4.0.0, < 4.1.3". None when the range
-    can't be read, so a person looks rather than the check guessing."""
-    parts = [p.strip() for p in re.split(r",|\band\b", spec or "") if p.strip()]
+    ">= 2.29.7 and < 2.146.0", ">= 4.0.0, < 4.1.3" or "v2.67.1-v2.163.0"
+    (both ends included). None when the range can't be read, so a person
+    looks rather than the check guessing."""
+    spec = re.sub(r"^\s*v?(\d+(?:\.\d+)+)\s*-\s*v?(\d+(?:\.\d+)+)\s*$", r">= \1, <= \2", spec or "")
+    parts = [p.strip() for p in re.split(r",|\band\b", spec) if p.strip()]
     if not parts:
         return None
     v = version_tuple(version)
@@ -266,10 +269,18 @@ class Check:
             for a in by_repo.get(repo, []):
                 for v in a.get("vulnerabilities") or [{}]:
                     hit = in_range(version, v.get("vulnerable_version_range"))
+                    if hit is None and a["ghsa_id"] not in seen:
+                        self.fail(f"{a['ghsa_id']} on {repo} gives a range the check can't read "
+                                  f"({v.get('vulnerable_version_range')!r}), so a person has to compare it with live {label} {version}, "
+                                  f"then add a line in scripts/security_reviewed.txt: {a.get('summary')}")
                     if hit:
                         self.fail(f"live {label} {version} is inside {a['ghsa_id']}'s range "
                                   f"({v.get('vulnerable_version_range')}): {a.get('summary')}")
 
+    # Storage added the Node it runs on to its version in December 2026
+    # ("1.112.1-node-26.15.1"), which this read as no version at all: every
+    # run that met one failed. Only that ending is dropped. Any other, like
+    # "-rc.1", still counts as no version, since it isn't the release.
     def live_version(self, url, key):
         status, text, _ = self.fetch("GET", url, {"apikey": key})
         if status != 200:
@@ -277,7 +288,8 @@ class Check:
         text = text.strip()
         if text.startswith("{"):
             text = str(json.loads(text).get("version") or "")
-        return text if re.fullmatch(r"v?\d+(\.\d+)+", text) else None
+        m = re.fullmatch(r"(v?\d+(?:\.\d+)+)(?:-node-\d+(?:\.\d+)*)?", text)
+        return m.group(1) if m else None
 
     # 4. the outside test
     def outside(self, url, key):

@@ -170,13 +170,16 @@ class VersionRanges(unittest.TestCase):
         cases = [("1.80.1", "<= 1.80.1", True), ("1.80.2", "<= 1.80.1", False), ("1.80.0", " <= 1.80.0", True),
                  ("2.100.0", ">= 2.29.7 and < 2.146.0", True), ("2.146.0", ">= 2.29.7 and < 2.146.0", False),
                  ("4.1.2", ">= 4.0.0, < 4.1.3", True), ("3.9.9", ">= 4.0.0, < 4.1.3", False),
-                 ("v2.197.0", "< 2.185.0", False), ("1.2.3", "= 1.2.3", True)]
+                 ("v2.197.0", "< 2.185.0", False), ("1.2.3", "= 1.2.3", True),
+                 # how two of Supabase's Auth advisories write theirs
+                 ("v2.163.0", "v2.67.1-v2.163.0", True), ("v2.67.1", "v2.67.1-v2.163.0", True),
+                 ("v2.163.1", "v2.67.1-v2.163.0", False), ("2.1.10", "2.1.11-2.5.6", False)]
         for version, spec, want in cases:
             with self.subTest(f"{version} {spec}"):
                 self.assertIs(sc.in_range(version, spec), want)
 
     def test_an_unreadable_range_is_left_to_a_person(self):
-        for spec in ("", None, "all versions", "~> 1.2"):
+        for spec in ("", None, "all versions", "~> 1.2", "1.2.3-rc.1", "1.0-2.0-3.0"):
             self.assertIsNone(sc.in_range("1.0.0", spec))
 
 
@@ -225,6 +228,39 @@ class TheCheck(unittest.TestCase):
         world = World()
         world.versions["/auth/v1/health"] = '{"name":"GoTrue"}'
         self.assertFalse(run(world)[0])
+
+    def test_a_version_with_the_node_it_runs_on(self):
+        # Storage's answer from December 2026, read as no version: the check
+        # failed on 11 of 14 runs for it, and passed none
+        world = World()
+        world.versions["/storage/v1/version"] = "1.112.1-node-26.15.1"
+        ok, check = run(world)
+        self.assertTrue(ok, check.failures)
+        self.assertIn("Storage is 1.112.1", check.notes)
+        # and it's still compared with the advisories
+        world.repo_advisories["supabase/storage"] = [advisory("GHSA-aaaa-bbbb-cccc", ranges=("<= 1.112.1",))]
+        ok, check = run(world, reviewed_ids=["GHSA-aaaa-bbbb-cccc"])
+        self.assertFalse(ok)
+        self.assertIn("live Storage 1.112.1", check.failures[0])
+
+    def test_any_other_ending_is_not_a_version(self):
+        for text in ("1.112.1-rc.1", "1.112.1-node-", "1.112.1 or so", "node-26.15.1"):
+            with self.subTest(text):
+                world = World()
+                world.versions["/storage/v1/version"] = text
+                ok, check = run(world)
+                self.assertFalse(ok)
+                self.assertIn("didn't report its version", check.failures[0])
+
+    def test_a_range_it_cant_read_waits_for_a_person(self):
+        # however old the advisory is: it used to count as not affected
+        world = World()
+        world.repo_advisories["supabase/auth"] = [advisory("GHSA-aaaa-bbbb-cccc", published="2024-01-01T00:00:00Z",
+                                                           ranges=("every version before the fix",))]
+        ok, check = run(world)
+        self.assertFalse(ok)
+        self.assertIn("GHSA-aaaa-bbbb-cccc", check.failures[0])
+        self.assertTrue(run(world, reviewed_ids=["GHSA-aaaa-bbbb-cccc"])[0])
 
     def test_anything_a_stranger_can_reach(self):
         breaks = {

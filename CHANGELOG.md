@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-22: a full security review, and the daily check reads Storage again
+
+- **Asked:** run the security scan the privacy page describes, in full, and
+  record what's new.
+- **Found:** nothing exposed. The daily check hadn't passed since
+  2026-12-08, first because Storage added its Node version to its own, then
+  also because four new Supabase advisories were waiting to be judged. What
+  the review measured is in the README (Security check).
+- **Changed:** the check reads Storage's new version text, reads the "a-b"
+  ranges two Auth advisories use, and fails on a range it can't read instead
+  of passing over it. The four advisories are judged in
+  `scripts/security_reviewed.txt`. The privacy page has the new review date,
+  says which playlists are public on Spotify, and no longer says that none
+  are. What the review found isn't on the page: its card describes the
+  checks (2026-11-15).
+- **Verified:** the whole check, run here against the live project from the last
+  clean run's time, passed (Storage 1.112.1, Auth 2.200.0). Three new tests
+  and new cases in two others; six breaks in a scratch clone, each caught.
+  The privacy page in a browser at 375px and 1280px, light and dark: no
+  sideways scroll. The suite passes.
+- **Not verified:** a clean run on GitHub and the page's new time, until
+  it's pushed.
+
 ## 2026-12-19: who gave whom, on a gift round's results
 
 - **Asked:** once the Secret Santa round's results are in, every track on

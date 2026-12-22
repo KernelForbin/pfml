@@ -391,3 +391,17 @@ full review by hand also updates the card's "Full review" date. The card's
 wording describes the checks, not what a review found (the user's call,
 2026-11-15), so it changes only when the checks do; findings go in the
 README. Every claim on it has to stay true.
+
+Two parts of a full review that the daily check can't do (both 2026-12-22):
+
+- **As a signed-in non-member.** Any Google account can sign in, so most
+  functions rest on the `is_member()` inside them. On the local Postgres,
+  load `schema.sql`, put a row in every table (an empty answer from an empty
+  table proves nothing), then call every function and read every table as an
+  account with no player, comparing the tables before and after. Run it as a
+  member too: if that gets nothing, the test is broken.
+- **With a script in every piece of text.** Serve a scratch copy with the
+  real `auth.js` and a fake `createClient` that adds
+  `<img src=x onerror=...>` to the text it returns, load every page in
+  frames, open what opens, and count what ran. Then break `esc()` in the
+  copy and check that it's caught.

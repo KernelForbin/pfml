@@ -497,13 +497,60 @@ patched the project can't be known, and that publish would have overwritten
 it. Since the bucket's data reaches the page, playlist links from it now
 become links only when they're `https`.
 
+**The 2026-12-22 full review** covered the same ground and found nothing
+exposed. What it measured:
+
+- **Advisories since 2026-10-24.** Four new ones from Supabase, all high,
+  none reaching PFML; each is judged in `scripts/security_reviewed.txt`.
+  None for supabase-js 2.116.0, the packages it bundles, the pinned actions
+  or the guess scorer's `@anthropic-ai/sdk` 1.3.0 (which the daily check
+  doesn't cover). The library's file still matches its fingerprint.
+- **Browsers.** One actively exploited Chrome bug, CVE-2026-125350, added to
+  CISA's list on 2026-11-10; reported fixed in Chrome 157.0.8103.50. It's
+  the members' browsers, not the site: the card's "keep your browser up to
+  date" is the answer.
+- **Supabase's build previews.** On 2026-12-19 pull requests from throwaway
+  accounts ran an attacker's code in previews of Supabase's own GitHub repo
+  (press reports; Supabase had said nothing publicly). Nothing says a
+  release or a project was touched. PFML loads a September release by
+  fingerprint, so a bad one couldn't reach it. Read their account before
+  the next upgrade.
+- **From outside, signed out:** everything refused, now and in all 14 runs
+  that failed (below).
+- **Signed in, but not a member,** which the daily check doesn't try. On a
+  local Postgres with a row in all 43 tables, a signed-in account with no
+  player got no row from any table and could delete none, and none of the
+  105 functions it may call gave it data or changed anything. A real member
+  was the control.
+- **Text in pages.** The real pages, on made-up copies, with a script
+  planted in every piece of text the build and the database give them: 19
+  views, none ran it, and no `javascript:` address became a link. With
+  `esc()` broken on purpose it ran on all 19.
+- **Stored files.** Both buckets are private, and all 13 data files and 23
+  current backups matched the local copies byte for byte.
+- **The repo.** No key or token in its whole history. One collaborator, no
+  deploy keys or Actions secrets, read-only workflow tokens, secret
+  scanning and push protection on.
+
+Open after it, all minor: Supabase's email and password sign-up is on,
+though the site only offers Google. An account made that way has to confirm
+its email and then gets what any non-member gets, nothing. Every account is
+a Google one, so it can be turned off in the dashboard (Authentication,
+Sign In / Providers, Email). Also, `main` has no rule against a force-push.
+
+It also corrected the privacy page, which said round playlists aren't
+listed publicly. On Spotify they are (opened signed out), and so are the
+players' own playlists, which it didn't mention.
+
 **The daily check** (`.github/workflows/security-check.yml`, 11:17 UTC)
 runs `scripts/security_check.py`, which fails when:
 
 - an advisory in GitHub's database affects the exact version of
   supabase-js, a package it bundles, or a pinned action (reviewed or malware)
 - live Storage or Auth (they report their versions) sits inside the range
-  of one of Supabase's own advisories for it
+  of one of Supabase's own advisories for it, reports no version the check
+  can read, or an advisory not in `scripts/security_reviewed.txt` gives a
+  range it can't read
 - any Supabase repo, or PostgREST, published an advisory since the last
   clean run that isn't listed in `scripts/security_reviewed.txt`
 - the outside test reaches anything: a row of any table in `schema.sql`, a
@@ -537,6 +584,17 @@ redeploy succeeded, and the live privacy page read "Daily check passed
 October 30, 2026, 16:54 UTC". A first fetch right after still showed
 2026-10-25: a copy from before the redeploy, so check the page more than
 once before calling a stamp stale.
+
+**No clean run, 2026-12-08 to 2026-12-22.** Storage began adding the Node
+version it runs on to its own ("1.112.1-node-26.15.1"), and the check took
+anything but a bare number as no version. Eleven of the 14 runs failed on
+a version they couldn't read (the new text was seen on 2026-12-22; those
+runs didn't print what they got). The other three met a bare version again, but by then new advisories
+were waiting for a person, which is the check working. The page's time
+stayed at 2026-12-08, as it should. The check now drops that one ending and
+still refuses any other. The same look found that an advisory whose range
+it couldn't read counted as not affecting PFML; that fails now, until the
+advisory is judged. Two old Auth ones were like that, both long fixed.
 
 **A stale reason, 2026-10-24 to 2026-11-30.** Two Realtime advisories were
 listed in `security_reviewed.txt` with "The site never uses Realtime."
